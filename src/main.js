@@ -1,0 +1,213 @@
+import '@fontsource-variable/phudu/wght.css'
+import '@fontsource-variable/hanken-grotesk/wght.css'
+import './style.css'
+import * as THREE from 'three'
+import Lenis from 'lenis'
+import { MIRRORS, ROOMS, GLASS, clock, cm } from './data.js'
+import { SHOP } from './config.js'
+import { orderMessage } from './order.js'
+import { createStory, locate, screenOf, LENGTH } from './story.js'
+import { createStudio } from './studio.js'
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)]
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const thumb = id => `./thumb/${id}.webp`
+const root = document.documentElement
+
+// ---------- content ----------
+$('#chapters').innerHTML = MIRRORS.map((m, i) => `
+  <article class="chap" data-i="${i}">
+    <h2>${m.ten.split(' ').map(w => `<span class="line"><span>${w}</span></span>`).join('')}</h2>
+    <div class="tell"><p>${m.ke}</p><p class="spec">${cm(m)}, kính ${GLASS[m.kinh].ten.toLowerCase()}${m.led ? ', có đèn' : ''}</p>
+    <button class="cta" data-try="${m.id}">Treo thử trong phòng</button></div>
+  </article>`).join('')
+$('#menu ul').innerHTML = MIRRORS.map((m, i) => `<li><button data-go="${i}"><img src="${thumb(m.id)}" alt="" width="26" height="34" loading="lazy"><span>${m.ten}</span><span>${clock(m.gio)}</span></button></li>`).join('')
+$('#sau-tam .row').innerHTML = MIRRORS.map(m => `<li style="--h:${m.size[1]}"><button data-try="${m.id}"><img src="${thumb(m.id)}" alt="Gương ${m.ten}" loading="lazy"><b>${m.ten}</b><span>${cm(m)}</span></button></li>`).join('')
+$('#story').style.height = `calc(${LENGTH + 1} * 100svh)`
+
+const radio = (name, value, label, inner) => `<label title="${label}"><input type="radio" name="${name}" value="${value}" aria-label="${label}">${inner}</label>`
+$('.f-guong .opts').innerHTML = MIRRORS.map(m => radio('guong', m.id, m.ten, `<img src="${thumb(m.id)}" alt="" loading="lazy">`)).join('')
+$('.f-phong .opts').innerHTML = ROOMS.map(r => radio('phong', r.id, r.ten, `<span>${r.ten}</span>`)).join('')
+$('.f-kinh .opts').innerHTML = Object.entries(GLASS).map(([k, g]) => radio('kinh', k, g.ten, `<i style="--a:${g.c[0]};--b:${g.c[1]};--c:${g.c[2]}"></i>`)).join('')
+
+// ---------- scrolling ----------
+const goTo = (target, opts) => (lenis ? lenis.scrollTo(target, { duration: 1.6, ...opts }) : typeof target === 'number' ? scrollTo(0, target) : $(target).scrollIntoView())
+$$('a[href^="#"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); openMenu(false); goTo(a.getAttribute('href') === '#top' ? 0 : a.getAttribute('href')) }))
+
+const pane = $('.pane'), now = $('.now')
+const openMenu = on => { pane.classList.toggle('open', on); now.setAttribute('aria-expanded', on) }
+now.addEventListener('click', () => openMenu(!pane.classList.contains('open')))
+addEventListener('keydown', e => e.key === 'Escape' && openMenu(false))
+document.addEventListener('pointerdown', e => pane.contains(e.target) || openMenu(false))
+
+// ---------- 3D ----------
+const stage = $('.stage'), studioEl = $('#phong-thu'), panel = $('.panel')
+let renderer, story, studio
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, powerPreference: 'high-performance' })
+} catch { /* falls through to the flat page */ }
+if (!renderer) document.body.classList.add('nogl')
+const lenis = calm || !renderer ? null : new Lenis({ lerp: 0.09 })
+
+const manager = new THREE.LoadingManager()
+let storyReady = false, studioReady = false
+const ready = () => document.body.classList.remove('loading')
+if (renderer) {
+  const loader = new THREE.TextureLoader(manager)
+  manager.onLoad = async () => {
+    await renderer.compileAsync(story.scene, story.camera) // shaders compile in the background, not mid-scroll
+    storyReady = true; ready()
+    // build the try-on room early, but only while the visitor is not scrolling
+    const warm = () => (lenis?.isScrolling ? setTimeout(warm, 700) : prepareStudio())
+    if (!navigator.connection?.saveData) setTimeout(warm, 1200)
+  }
+  story = createStory(loader)
+  studio = createStudio(new THREE.TextureLoader(), renderer) // its own loader: rooms load later
+}
+setTimeout(ready, renderer ? 8000 : 0) // never keep a visitor on a blank screen
+
+const form = $('.panel'), order = $('.order')
+const pick = (name, value) => { const el = $(`[name="${name}"][value="${value}"]`, form); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })) }
+const note = $('.note'), noteText = note.textContent
+form.addEventListener('input', e => { if (e.target.name === 'gio') { $('.hour output').textContent = clock(+e.target.value); studio?.setHour(+e.target.value) } })
+form.addEventListener('change', async e => {
+  const { name, value, checked } = e.target
+  if (name === 'guong') {
+    studio?.setMirror(value, !calm); 
+    const m = MIRRORS.find(x => x.id === value)
+    pick('kinh', m.kinh)
+    if (m.led && !form.led.checked) form.led.click() // this one is made to glow
+  }
+  if (name === 'kinh') { studio?.setGlass(value); $('.f-kinh output').textContent = GLASS[value].ten }
+  if (name === 'led') studio?.setLed(checked)
+  if (name === 'nguoi') studio?.setPerson(checked)
+  if (name === 'phong') {
+    form.classList.add('busy')
+    try { await studio?.setRoom(value); note.textContent = noteText } catch { note.textContent = 'Chưa tải được căn phòng này. Kiểm tra mạng rồi chọn lại.' }
+    form.classList.remove('busy')
+  }
+  if (name === 'cam') {
+    try { await studio?.setCamera(checked); note.textContent = noteText } catch { e.target.checked = false; note.textContent = 'Chưa mở được camera. Hãy cho phép camera trong trình duyệt rồi bật lại.' }
+  }
+})
+let prepared = false
+function prepareStudio(id = 'nang') {
+  if (prepared) return
+  prepared = true
+  pick('guong', id); pick('phong', 'khach'); $('.hour output').textContent = clock(16)
+  studio?.setRoom('khach').then(studio.compile).then(() => {
+    // draw it once, then cover it in the same task: uploads every texture without being seen
+    studio.update(0, 0); renderer.render(studio.scene, studio.camera)
+    story.update(locate(scrollY / stage.clientHeight), performance.now() / 1000, pointer); renderer.render(story.scene, story.camera)
+  }).catch(() => {}).finally(() => { studioReady = true }) // a failed room is already reported in the panel
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-try],[data-go],[data-order]')
+  if (!t) return
+  if (t.dataset.go) { openMenu(false); goTo(screenOf(+t.dataset.go) * stage.clientHeight, { duration: 2.2 }) }
+  if (t.dataset.try && !renderer) { // no 3D on this device: go straight to ordering
+    order.guong.value = t.dataset.try; order.guong.dispatchEvent(new Event('input', { bubbles: true })); goTo('#dat')
+  } else if (t.dataset.try) {
+    if (prepared) pick('guong', t.dataset.try); else prepareStudio(t.dataset.try)
+    goTo('#phong-thu')
+  }
+  if ('order' in t.dataset) {
+    for (const k of ['guong', 'kinh']) order[k].value = $(`[name="${k}"]:checked`, form).value
+    order.led.checked = form.led.checked
+    const room = ROOMS.find(r => r.id === $('[name="phong"]:checked', form).value)
+    order.phong.value = room.ten
+    syncOrder(); goTo('#dat')
+  }
+})
+
+const dragEl = $('.drag')
+let from = null
+dragEl.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY]; dragEl.setPointerCapture(e.pointerId); dragEl.classList.add('used') })
+dragEl.addEventListener('pointermove', e => { if (from) { studio?.drag(e.clientX - from[0], e.clientY - from[1]); from = [e.clientX, e.clientY] } })
+for (const ev of ['pointerup', 'pointercancel']) dragEl.addEventListener(ev, () => { from = null })
+
+let quality = 1, slow = 0 // weak GPU: draw fewer pixels instead of dropping frames
+function resize() {
+  if (!renderer) return
+  const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight
+  renderer.setPixelRatio(Math.min(devicePixelRatio, w < 800 ? 1.6 : 1.75) * quality)
+  renderer.setSize(w, h, false)
+  story.resize(w, h, c.width, c.height)
+  const wide = w > 860
+  studio.resize(w, h, c.width, c.height, wide ? { x: panel.offsetWidth + 24, y: 0, w: w - panel.offsetWidth - 24, h } : { x: 0, y: 56, w, h: stage.clientHeight - panel.offsetHeight - 56 })
+}
+new ResizeObserver(resize).observe(panel)
+addEventListener('resize', resize)
+
+const pointer = { x: 0, y: 0, tx: 0, ty: 0 }
+if (!calm) addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { pointer.tx = e.clientX / innerWidth * 2 - 1; pointer.ty = 1 - e.clientY / innerHeight * 2 } })
+
+const says = $$('.say'), chaps = $$('.chap'), nowImg = $('img', now), nowName = $('.now-name'), nowTime = $('.now-time')
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t }
+let shown = -1, last = 0
+function frame(ms) {
+  lenis?.raf(ms)
+  const dt = Math.min(0.05, (ms - last) / 1000); last = ms
+  slow = dt > 0.028 && dt < 0.05 ? slow + 1 : Math.max(0, slow - 0.5)
+  if (slow > 40 && quality > 0.5) { quality *= 0.8; slow = 0; resize() }
+  pointer.x += (pointer.tx - pointer.x) * 0.05; pointer.y += (pointer.ty - pointer.y) * 0.05
+  const H = stage.clientHeight, at = locate(scrollY / H)
+
+  says.forEach(el => { const q = at.intro; el.classList.toggle('on', q !== null && q >= +el.dataset.from && q < +el.dataset.to); el.classList.toggle('past', q === null || q >= +el.dataset.to) })
+  const end = at.i === MIRRORS.length - 1 ? 2 : 0.7
+  const active = at.intro === null && at.p > 0.17 && at.p < end ? at.i : -1
+  chaps.forEach((el, i) => { el.classList.toggle('on', i === active); el.classList.toggle('past', i < at.i || (i === at.i && at.p >= end)) })
+  document.body.classList.toggle('begun', scrollY > 40)
+  const y = s => $(s).getBoundingClientRect().top < H / 2
+  const place = y('#dat') ? 'Đặt gương' : y('#phong-thu') ? 'Phòng thử' : y('#sau-tam') ? 'Cả sáu tấm' : ''
+  const m = MIRRORS[at.i], tried = place && form.elements.guong.value
+  nowTime.textContent = place === 'Phòng thử' ? clock(+form.elements.gio.value) : place ? '' : clock(at.hour)
+  setText(nowName, place || m.ten)
+  if (nowImg.dataset.id !== (tried || m.id)) { nowImg.dataset.id = tried || m.id; nowImg.src = thumb(nowImg.dataset.id) }
+  if (shown !== at.i) {
+    shown = at.i
+    root.style.setProperty('--chap-ink', m.ink); root.style.setProperty('--chap-wall', m.wall)
+  }
+
+  const top = studioEl.getBoundingClientRect().top, inStudio = top < innerHeight
+  if (top < innerHeight * 3) prepareStudio()
+  document.body.classList.toggle('after', $('#sau-tam').getBoundingClientRect().top < 60)
+  if (renderer) {
+    const below = studioEl.getBoundingClientRect().bottom < 0, covered = !inStudio && $('#sau-tam').getBoundingClientRect().top <= 0
+    if (inStudio && !below) { if (!studioReady) return; studio.update(calm ? 0 : ms / 1000, dt); renderer.render(studio.scene, studio.camera) }
+    else if (storyReady && !below && !covered) { story.update(at, calm ? 0 : ms / 1000, pointer); renderer.render(story.scene, story.camera) }
+  }
+}
+
+// ---------- order ----------
+order.guong.innerHTML = MIRRORS.map(m => `<option value="${m.id}">${m.ten}</option>`).join('')
+order.kinh.innerHTML = Object.entries(GLASS).map(([k, g]) => `<option value="${k}">${g.ten}</option>`).join('')
+const status = $('.send p')
+function syncOrder() {
+  const m = MIRRORS.find(x => x.id === order.guong.value), size = `${cm(m)} (cỡ mẫu)`
+  order.co.options[0].textContent = size
+  $('.custom').hidden = order.co.value !== 'khac'
+  const v = Object.fromEntries(new FormData(order))
+  $('.msg pre').textContent = orderMessage({ ...v, shop: SHOP.ten, guong: m.ten, coGoc: size, kinh: GLASS[v.kinh].ten, led: order.led.checked })
+  status.textContent = ''
+}
+order.addEventListener('input', e => {
+  if (e.target.name === 'guong') order.kinh.value = MIRRORS.find(m => m.id === order.guong.value).kinh
+  syncOrder()
+})
+$('#copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('.msg pre').textContent)
+    status.textContent = SHOP.zalo ? 'Đã chép. Mở Zalo rồi dán vào khung chat.' : 'Đã chép tin nhắn.'
+  } catch { getSelection().selectAllChildren($('.msg pre')); status.textContent = 'Trình duyệt chặn chép tự động. Tin nhắn đã được bôi đen, bạn bấm Ctrl+C.' }
+})
+if (SHOP.zalo) Object.assign($('#zalo'), { hidden: false, href: `https://zalo.me/${SHOP.zalo.replace(/\D/g, '')}` })
+const contacts = [SHOP.dienThoai && ['tel:' + SHOP.dienThoai, SHOP.dienThoai], SHOP.zalo && [`https://zalo.me/${SHOP.zalo.replace(/\D/g, '')}`, 'Zalo'], SHOP.email && ['mailto:' + SHOP.email, SHOP.email], SHOP.facebook && [SHOP.facebook, 'Facebook']].filter(Boolean)
+$('footer address').innerHTML = contacts.length ? contacts.map(([h, t]) => `<a href="${h}">${t}</a>`).join('') : 'Thông tin liên hệ đang được cập nhật.'
+syncOrder()
+
+resize()
+if (renderer) renderer.setAnimationLoop(frame)
+else { document.body.classList.add('after'); $('.head p').textContent = 'Treo cạnh nhau theo đúng tỉ lệ thật. Chạm vào một tấm để đặt.' }
+
+if (import.meta.env.DEV) Object.assign(window, { lab: { THREE, renderer, story, studio, MIRRORS, lenis, stage, screenOf } })

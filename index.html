@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lưu Ly | Gương ghép kính màu</title>
+  <meta name="description" content="Gương nghệ thuật ghép kính màu. Xem sáu tấm gương qua sáu giờ trong ngày, treo thử trong phòng 3D và đặt theo cỡ, màu của bạn.">
+  <meta name="theme-color" content="#b9b3d2">
+  <meta property="og:title" content="Lưu Ly | Gương ghép kính màu">
+  <meta property="og:description" content="Gương không có màu của riêng mình. Nó mượn của bạn.">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="./sky/suong.webp" crossorigin>
+</head>
+<body class="loading">
+  <a class="skip" href="#sau-tam">Bỏ qua câu chuyện, xem cả sáu tấm</a>
+  <canvas id="gl" aria-hidden="true"></canvas>
+
+  <header>
+    <a class="brand" href="#top">Lưu Ly</a>
+    <nav class="pane" aria-label="Chuyển nhanh">
+      <button class="now" aria-expanded="false" aria-controls="menu">
+        <img alt="" width="34" height="44">
+        <span class="now-name"></span>
+        <span class="now-time"></span>
+        <svg viewBox="0 0 12 8" width="12" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+      </button>
+      <div id="menu"><div><ul></ul><p><a href="#sau-tam">Cả sáu tấm</a><a href="#phong-thu">Phòng thử 3D</a><a href="#dat">Đặt gương</a></p></div></div>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section id="story" aria-label="Một ngày của tấm gương">
+      <div class="stage">
+        <h1 class="say" data-from="0" data-to="0.3"><span class="line"><span>Gương không có</span></span><span class="line"><span>màu của riêng mình.</span></span></h1>
+        <p class="say second" data-from="0.52" data-to="0.93"><span class="line"><span>Nó mượn</span></span><span class="line"><span>của bạn.</span></span></p>
+        <p class="hint">Cuộn để ghép tấm gương đầu tiên</p>
+        <div id="chapters"></div>
+      </div>
+    </section>
+
+    <section id="sau-tam">
+      <div class="head">
+        <h2>Cả sáu tấm</h2>
+        <p>Treo cạnh nhau theo đúng tỉ lệ thật. Chạm vào một tấm để treo thử trong phòng.</p>
+      </div>
+      <ul class="row"></ul>
+    </section>
+
+    <section id="phong-thu" aria-label="Phòng thử 3D">
+      <div class="drag" aria-hidden="true"><span>Kéo để đi quanh gương</span></div>
+      <form class="panel" onsubmit="return false">
+        <h2>Treo thử</h2>
+        <fieldset class="f-guong"><legend>Tấm gương</legend><div class="opts"></div></fieldset>
+        <fieldset class="f-phong"><legend>Căn phòng</legend><div class="opts"></div></fieldset>
+        <fieldset class="f-kinh"><legend>Màu kính <output></output></legend><div class="opts"></div></fieldset>
+        <label class="hour"><span>Giờ trong ngày <output></output></span><input type="range" name="gio" min="5" max="23" step="0.05" value="16"></label>
+        <div class="switches">
+          <label><input type="checkbox" name="led" role="switch"><span>Đèn LED sau gương</span></label>
+          <label><input type="checkbox" name="nguoi" role="switch"><span>Bóng người cao 165 cm</span></label>
+          <label><input type="checkbox" name="cam" role="switch"><span>Soi thử bằng camera</span></label>
+        </div>
+        <p class="note" role="status">Hình camera chỉ hiện trên máy bạn, không gửi đi đâu.</p>
+        <button type="button" class="cta" data-order>Đặt tấm này</button>
+      </form>
+    </section>
+
+    <section id="dat">
+      <div class="how">
+        <h2>Đặt một tấm cho nhà bạn</h2>
+        <p>Mỗi tấm được làm riêng, nên cỡ, màu kính và đèn đều đổi được.</p>
+        <ol>
+          <li><b>Chọn mẫu.</b> Điền vài dòng bên cạnh, web soạn sẵn tin nhắn cho bạn.</li>
+          <li><b>Gửi tin.</b> Kèm ảnh bức tường sẽ treo thì càng dễ tư vấn.</li>
+          <li><b>Chốt bản vẽ và giá.</b> Bạn xem bản vẽ đúng cỡ trước khi làm.</li>
+          <li><b>Nhận gương.</b> Hẹn ngày giao và cách treo cho an toàn.</li>
+        </ol>
+      </div>
+      <form class="order" onsubmit="return false">
+        <label>Tấm gương<select name="guong"></select></label>
+        <label>Màu kính<select name="kinh"></select></label>
+        <label>Cỡ<select name="co"><option value="goc"></option><option value="khac">Cỡ riêng</option></select></label>
+        <div class="custom" hidden>
+          <label>Cao (cm)<input name="cao" type="number" inputmode="numeric" min="20" max="300"></label>
+          <label>Rộng (cm)<input name="rong" type="number" inputmode="numeric" min="20" max="300"></label>
+        </div>
+        <label>Sẽ treo ở<input name="phong" placeholder="Phòng khách, tiệm tóc..."></label>
+        <label>Tên bạn<input name="ten" autocomplete="name"></label>
+        <label>Số điện thoại<input name="sdt" type="tel" autocomplete="tel"></label>
+        <label class="check wide"><input type="checkbox" name="led" role="switch"><span>Có đèn LED sau gương</span></label>
+        <label class="wide">Ghi chú<textarea name="ghiChu" rows="2"></textarea></label>
+        <div class="wide msg"><span>Tin nhắn của bạn</span><pre></pre></div>
+        <div class="wide send"><button type="button" class="cta" id="copy">Chép tin nhắn</button><a class="cta ghost" id="zalo" target="_blank" rel="noopener" hidden>Mở Zalo</a><p role="status"></p></div>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <p class="big">Lưu Ly</p>
+    <address></address>
+    <p class="credit">Ảnh bầu trời, căn phòng và đồ nội thất: Poly Haven (CC0).</p>
+  </footer>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
