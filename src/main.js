@@ -10,7 +10,7 @@ import { createStory, locate, screenOf, LENGTH } from './story.js'
 import { createStudio } from './studio.js'
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)]
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches
 const thumb = id => `./thumb/${id}.webp`
 const root = document.documentElement
 
@@ -47,9 +47,11 @@ try {
   renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, powerPreference: 'high-performance' })
 } catch { /* falls through to the flat page */ }
 if (!renderer) document.body.classList.add('nogl')
-const lenis = calm || !renderer ? null : new Lenis({ lerp: 0.09 })
+const lenis = calm || !renderer ? null : new Lenis({ lerp: 0.09, ...touch && { eventsTarget: document.createElement('i') } })
+// Lenis' touch listeners make the browser wait for our code before every swipe. Fingers scroll natively; Lenis only does the menu jumps, which a touch stops.
+if (touch) addEventListener('touchstart', () => lenis?.isScrolling === 'smooth' && lenis.scrollTo(scrollY, { immediate: true }), { passive: true })
 
-let storyReady = false, studioReady = false
+let storyReady = false, studioReady = false, seen = scrollY // seen: the scroll position the 3D shows
 const ready = () => document.body.classList.remove('loading')
 if (renderer) {
   story = createStory()
@@ -97,7 +99,7 @@ function prepareStudio(id = 'nang') {
   studio?.setRoom('khach').then(studio.compile).then(() => {
     // draw it once, then cover it in the same task: uploads every texture without being seen
     studio.update(0, 0); renderer.render(studio.scene, studio.camera)
-    story.update(locate(scrollY / stage.clientHeight), performance.now() / 1000, pointer); renderer.render(story.scene, story.camera)
+    story.update(locate(seen / stage.clientHeight), performance.now() / 1000, pointer); renderer.render(story.scene, story.camera)
   }).catch(() => {}).finally(() => { studioReady = true }) // a failed room is already reported in the panel
 }
 document.addEventListener('click', e => {
@@ -120,7 +122,7 @@ document.addEventListener('click', e => {
 })
 
 // ---------- controls: a side panel on wide screens, one tab at a time on phones and in full view ----------
-const room = $('.room'), sizeBtn = $('.size'), tip = $('.tip'), touch = matchMedia('(pointer: coarse)').matches
+const room = $('.room'), sizeBtn = $('.size'), tip = $('.tip')
 let full = false, opener = null, afterClose = null
 function openTab(name) {
   $$('[data-tab]').forEach(b => { b.classList.toggle('cur', b.dataset.tab === name); b.setAttribute('aria-expanded', b.dataset.tab === name) })
@@ -213,7 +215,10 @@ function frame(ms) {
   slow = dt > 0.024 ? slow + dt : Math.max(0, slow - dt / 2)
   if (slow > 1 && quality > 0.5) { quality *= 0.8; slow = 0; resize() }
   pointer.x += (pointer.tx - pointer.x) * 0.05; pointer.y += (pointer.ty - pointer.y) * 0.05
-  const H = stage.clientHeight, at = locate(scrollY / H)
+  const H = stage.clientHeight, gap = scrollY - seen
+  // a finger moves the page in uneven steps: let the scene glide after it (Lenis already smooths the wheel)
+  seen = !lenis || lenis.isScrolling === 'smooth' || Math.abs(gap) > 2 * H || Math.abs(gap) < 0.3 ? scrollY : seen + gap * (1 - Math.exp(-dt * 9))
+  const at = locate(seen / H)
 
   says.forEach(el => { const q = at.intro; el.classList.toggle('on', q !== null && q >= +el.dataset.from && q < +el.dataset.to); el.classList.toggle('past', q === null || q >= +el.dataset.to) })
   const end = at.i === MIRRORS.length - 1 ? 2 : 0.7
