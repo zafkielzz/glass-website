@@ -1,7 +1,7 @@
 // Six hours, six mirrors. Everything is a function of scroll, so it plays backwards too.
 import * as THREE from 'three'
 import { MIRRORS } from './data.js'
-import { lightUniforms, makeMirror, makeWall } from './glass.js'
+import { lightUniforms, makeMirror, makeWall, picture } from './glass.js'
 
 export const INTRO = 2.2, CHAPTER = 2.6 // lengths in screens
 export const LENGTH = INTRO + CHAPTER * MIRRORS.length
@@ -21,14 +21,9 @@ export function locate(screens) {
 // Scroll position (in screens) where chapter i is fully composed.
 export const screenOf = i => INTRO + CHAPTER * (i ? i + 0.42 : 0.2)
 
-export function createStory(loader) {
+export function createStory() {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 1, 1500)
-  const skies = MIRRORS.map(m => {
-    const t = loader.load(`./sky/${m.id}.webp`)
-    t.colorSpace = THREE.SRGBColorSpace
-    t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping
-    return t
-  })
+  const skies = MIRRORS.map(m => picture(`./sky/${m.id}.webp`, { wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping }))
   const s = { ...lightUniforms(), uSkyA: { value: skies[0] }, uSkyB: { value: skies[1] }, uMix: { value: 0 } }
   const wall = makeWall(s)
   scene.add(wall.mesh)
@@ -75,5 +70,5 @@ export function createStory(loader) {
     camera.lookAt(lerp(cx, m.eye[0], aim), lerp(cy, m.eye[1], aim), 0)
   }
   const resize = (w, h, pw, ph) => { camera.aspect = w / h; portrait = w / h < 0.8; camera.updateProjectionMatrix(); s.uRes.value.set(pw, ph) }
-  return { scene, camera, update, resize, items, shared: s, wall }
+  return { scene, camera, update, resize, items, skies, shared: s, wall }
 }

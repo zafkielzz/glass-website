@@ -49,20 +49,19 @@ try {
 if (!renderer) document.body.classList.add('nogl')
 const lenis = calm || !renderer ? null : new Lenis({ lerp: 0.09 })
 
-const manager = new THREE.LoadingManager()
 let storyReady = false, studioReady = false
 const ready = () => document.body.classList.remove('loading')
 if (renderer) {
-  const loader = new THREE.TextureLoader(manager)
-  manager.onLoad = async () => {
+  story = createStory()
+  studio = createStudio(renderer)
+  Promise.allSettled(story.skies.map(t => t.ready)).then(async () => {
+    story.skies.forEach(t => t.image && renderer.initTexture(t)) // all on the GPU now, not one by one mid-scroll
     await renderer.compileAsync(story.scene, story.camera) // shaders compile in the background, not mid-scroll
     storyReady = true; ready()
     // build the try-on room early, but only while the visitor is not scrolling
     const warm = () => (lenis?.isScrolling ? setTimeout(warm, 700) : prepareStudio())
     if (!navigator.connection?.saveData) setTimeout(warm, 1200)
-  }
-  story = createStory(loader)
-  studio = createStudio(new THREE.TextureLoader(), renderer) // its own loader: rooms load later
+  })
 }
 setTimeout(ready, renderer ? 8000 : 0) // never keep a visitor on a blank screen
 
@@ -178,7 +177,7 @@ dragEl.addEventListener('pointermove', e => {
 for (const ev of ['pointerup', 'pointercancel']) dragEl.addEventListener(ev, e => fingers.delete(e.pointerId))
 dragEl.addEventListener('wheel', e => { if (full) { e.preventDefault(); studio?.zoom(Math.exp(e.deltaY * 0.0012)); room.classList.add('used') } }, { passive: false })
 
-let quality = 1, slow = 0 // weak GPU: draw fewer pixels instead of dropping frames
+let quality = 1, slow = 0 // weak GPU: after about a second of slow frames, draw fewer pixels
 function resize() {
   if (!renderer) return
   const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight
@@ -211,8 +210,8 @@ let shown = -1, last = 0
 function frame(ms) {
   lenis?.raf(ms)
   const dt = Math.min(0.05, (ms - last) / 1000); last = ms
-  slow = dt > 0.028 && dt < 0.05 ? slow + 1 : Math.max(0, slow - 0.5)
-  if (slow > 40 && quality > 0.5) { quality *= 0.8; slow = 0; resize() }
+  slow = dt > 0.024 ? slow + dt : Math.max(0, slow - dt / 2)
+  if (slow > 1 && quality > 0.5) { quality *= 0.8; slow = 0; resize() }
   pointer.x += (pointer.tx - pointer.x) * 0.05; pointer.y += (pointer.ty - pointer.y) * 0.05
   const H = stage.clientHeight, at = locate(scrollY / H)
 
@@ -224,7 +223,7 @@ function frame(ms) {
   const y = s => $(s).getBoundingClientRect().top < H / 2
   const place = y('#dat') ? 'Đặt gương' : y('#phong-thu') ? 'Phòng thử' : y('#sau-tam') ? 'Cả sáu tấm' : ''
   const m = MIRRORS[at.i], tried = place && form.elements.guong.value
-  nowTime.textContent = place === 'Phòng thử' ? clock(+form.elements.gio.value) : place ? '' : clock(at.hour)
+  setText(nowTime, place === 'Phòng thử' ? clock(+form.elements.gio.value) : place ? '' : clock(at.hour))
   setText(nowName, place || m.ten)
   if (nowImg.dataset.id !== (tried || m.id)) { nowImg.dataset.id = tried || m.id; nowImg.src = thumb(nowImg.dataset.id) }
   if (shown !== at.i) {

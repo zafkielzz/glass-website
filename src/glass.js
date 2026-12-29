@@ -3,12 +3,37 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLASS } from './data.js'
 
+// Cloudy noise is drawn once into a repeating picture (32 units wide) and looked up afterwards.
+// Working it out per pixel per frame was more than half of the GPU time.
 const NOISE = /* glsl */`
+uniform sampler2D uNoise;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
-float fbm(vec2 p){ float a = .5, s = 0.; for(int i = 0; i < 4; i++){ s += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return s / .9375; }
+float fbm(vec2 p){ return texture(uNoise, p / 32.).r; }
+float noise(vec2 p){ return texture(uNoise, p / 32.).g; }
 `
+function noiseTexture(size = 512, units = 32) {
+  const data = new Uint8Array(size * size * 2), sum = new Float32Array(size * size)
+  for (let o = 0, amp = 0.5 / 0.9375, n = units; o < 4; o++, amp /= 2, n *= 2) {
+    const grid = Float32Array.from({ length: n * n }, Math.random), step = n / size
+    for (let y = 0, k = 0; y < size; y++) {
+      const gy = y * step, y0 = gy | 0, fy = gy - y0, v = fy * fy * (3 - 2 * fy), a = y0 * n, b = ((y0 + 1) % n) * n
+      for (let x = 0; x < size; x++, k++) {
+        const gx = x * step, x0 = gx | 0, fx = gx - x0, u = fx * fx * (3 - 2 * fx), x1 = (x0 + 1) % n
+        const top = grid[a + x0] + (grid[a + x1] - grid[a + x0]) * u, low = grid[b + x0] + (grid[b + x1] - grid[b + x0]) * u
+        const val = top + (low - top) * v
+        sum[k] += val * amp
+        if (!o) data[k * 2 + 1] = val * 255
+      }
+    }
+  }
+  sum.forEach((v, k) => { data[k * 2] = v * 255 })
+  const t = new THREE.DataTexture(data, size, size, THREE.RGFormat)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
+  t.generateMipmaps = true; t.needsUpdate = true
+  return t
+}
+const uNoise = { value: noiseTexture() }
 
 // What the mirror sees. Story: a photographed sky fixed to the screen, so diving in is seamless.
 // Studio: a photographed room, corrected for the viewer's position.
@@ -169,6 +194,16 @@ vec4 sil(vec2 p, float lod){ // painted silhouette of the mirror, 160 cm square
 }
 void main(){
   vec2 p = vP;
+  #ifndef STUDIO
+    float shut = 1.;
+    if(uReveal < 1.){ // the wall closes in from the edges, leaving the sky only inside the mirror
+      float r = mix(330., -40., uReveal);
+      shut = smoothstep(r - 22., r + 22., length(p * vec2(.8, 1.)) + (fbm(p * .035) - .5) * 60.);
+      if(shut <= 0.){ gl_FragColor = vec4(sky(skyUv(gl_FragCoord.xy), 0.), 1.);
+        #include <colorspace_fragment>
+        return; }
+    }
+  #endif
   float grain = fbm(p * .55) * .6 + noise(p * 3.1) * .4, broad = fbm(p * .018 + 4.);
   vec3 wall = uWall * (.94 + .1 * broad + .055 * (grain - .5));
   if(uTile > .5){
@@ -192,14 +227,12 @@ void main(){
     col *= uTint;
   #endif
   // LED glow: the silhouette, blurred at several sizes
-  float halo = sil(p, 3.6).a * .9 + sil(p, 4.7).a * .8 + sil(p, 5.6).a * .7 + sil(p, 6.6).a * .55;
-  col += (uWall * .55 + .22) * uLedCol * (halo + .34 * exp(-length(p) / 120.)) * uLed;
+  if(uLed > .001){
+    float halo = sil(p, 3.6).a * .9 + sil(p, 4.7).a * .8 + sil(p, 5.6).a * .7 + sil(p, 6.6).a * .55;
+    col += (uWall * .55 + .22) * uLedCol * (halo + .34 * exp(-length(p) / 120.)) * uLed;
+  }
   #ifndef STUDIO
-    if(uReveal < 1.){ // the wall closes in from the edges, leaving the sky only inside the mirror
-      float d = length(p * vec2(.8, 1.)) + (fbm(p * .035) - .5) * 60.;
-      float r = mix(330., -40., uReveal);
-      col = mix(sky(skyUv(gl_FragCoord.xy), 0.), col, smoothstep(r - 22., r + 22., d));
-    }
+    if(shut < 1.) col = mix(sky(skyUv(gl_FragCoord.xy), 0.), col, shut);
   #endif
   gl_FragColor = vec4(col + (hash(gl_FragCoord.xy) - .5) / 255., 1.);
   #include <colorspace_fragment>
@@ -251,6 +284,13 @@ function lead(lines) {
   return g
 }
 
+// Pictures are decoded in the background; three's TextureLoader decodes them while drawing, which freezes the page.
+const bitmaps = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' })
+export function picture(url, settings) {
+  const t = Object.assign(new THREE.Texture(), { flipY: false, colorSpace: THREE.SRGBColorSpace }, settings)
+  t.ready = bitmaps.loadAsync(url).then(image => { t.image = image; t.needsUpdate = true })
+  return t
+}
 export function canvasTexture(size, draw, height = size) {
   const c = document.createElement('canvas'); c.width = size; c.height = height
   draw(c.getContext('2d'))
@@ -299,6 +339,6 @@ export function makeWall(shared, defines = {}) {
 }
 
 export const lightUniforms = () => ({
-  uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
+  uNoise, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
   uSunCol: { value: new THREE.Color() }, uSunAmt: { value: 0 }, uSunX: { value: 0 }, uAmb: { value: 1 }, uLed: { value: 0 }, uLedCol: { value: new THREE.Color('#ff3b2e') },
 })

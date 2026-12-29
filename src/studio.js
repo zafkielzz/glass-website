@@ -4,7 +4,7 @@ import gsap from 'gsap'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { MIRRORS, ROOMS } from './data.js'
-import { canvasTexture, glassColors, lightUniforms, makeMirror, makeWall } from './glass.js'
+import { canvasTexture, glassColors, lightUniforms, makeMirror, makeWall, picture } from './glass.js'
 
 const FLOOR = -150 // the mirror's centre hangs 150 cm above the floor
 // hour, sun colour, sun strength, light patch position, room tint, ambient
@@ -21,7 +21,7 @@ const PROPS = {
   cafe: [['modern_arm_chair_01', 88, 0, 60, -0.5], ['potted_plant_02', -84, 0, 34, 0]],
 }
 
-export function createStudio(loader, renderer) {
+export function createStudio(renderer) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 5, 2000)
   const defines = { STUDIO: 1 }
   const blank = canvasTexture(2, () => {})
@@ -49,6 +49,9 @@ export function createStudio(loader, renderer) {
 
   const blob = canvasTexture(64, x => { const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.62)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64) })
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), models = {}, pmrem = new THREE.PMREMGenerator(renderer)
+  // Light for the furniture, from a small copy of the room photo: the full one took over 100 MB of graphics memory.
+  const furnitureLight = image => pmrem.fromEquirectangular(Object.assign(new THREE.Texture(image), { flipY: false, colorSpace: THREE.SRGBColorSpace, mapping: THREE.EquirectangularReflectionMapping, needsUpdate: true }))
+  furnitureLight(Object.assign(document.createElement('canvas'), { width: 1024, height: 512 })).dispose() // its shaders take 0.4 s to build: do that behind the loading screen
   const model = id => (models[id] ??= gltf.loadAsync(`./model/${id}.glb`))
 
   const rooms = {}, mirrors = {}
@@ -58,11 +61,10 @@ export function createStudio(loader, renderer) {
   async function setRoom(id) {
     const r = ROOMS.find(x => x.id === id)
     rooms[id] ??= (async () => {
-      const [room, plank, ...parts] = await Promise.all([loader.loadAsync(`./room/${id}.webp`), loader.loadAsync(`./floor/${r.floor}.webp`), ...PROPS[id].map(p => model(p[0]))])
-      room.colorSpace = plank.colorSpace = THREE.SRGBColorSpace
-      room.wrapS = THREE.RepeatWrapping
-      room.mapping = THREE.EquirectangularReflectionMapping
-      plank.wrapS = plank.wrapT = THREE.RepeatWrapping; plank.repeat.set(9, 4); plank.anisotropy = 8
+      const room = picture(`./room/${id}.webp`, { wrapS: THREE.RepeatWrapping, mapping: THREE.EquirectangularReflectionMapping })
+      const plank = picture(`./floor/${r.floor}.webp`, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 })
+      plank.repeat.set(9, 4)
+      const [, , ...parts] = await Promise.all([room.ready, plank.ready, ...PROPS[id].map(p => model(p[0]))])
       const group = new THREE.Group()
       let top = 0
       PROPS[id].forEach(([, x, onTop, z, turn], i) => {
@@ -74,7 +76,10 @@ export function createStudio(loader, renderer) {
         const b = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.35, size.z * 1.6), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false }))
         b.rotation.x = -Math.PI / 2; b.position.set(x, FLOOR + 0.3, z); group.add(b)
       })
-      const env = pmrem.fromEquirectangular(room).texture
+      const maps = new Set([room, plank])
+      group.traverse(o => o.material && Object.values(o.material).forEach(v => v?.isTexture && maps.add(v)))
+      for (const t of maps) { renderer.initTexture(t); await new Promise(requestAnimationFrame) } // one picture per frame, so nothing stutters
+      const env = furnitureLight(await createImageBitmap(room.image, { resizeWidth: 1024, resizeHeight: 512, resizeQuality: 'high' })).texture
       scene.environment ??= env
       // compile off the main thread, before anything is shown
       await renderer.compileAsync(group, camera, scene)
