@@ -123,7 +123,12 @@ export function createStudio(loader, renderer) {
   }
   const setHour = h => { state.hour = h; light() }
   const setLed = on => gsap.to(state, { led: on ? 1 : 0, duration: 0.7, ease: on ? 'bounce.out' : 'power2.out', onUpdate: light, overwrite: true })
-  const setPerson = on => gsap.to(wall.u.uPerson, { value: on ? 1 : 0, duration: 0.6 })
+  let person = false
+  const resetZoom = () => { view.tz = portrait && person ? ZOOM[1] : 1 } // step back so the whole figure fits a phone
+  const setPerson = on => {
+    person = on; resetZoom()
+    gsap.to(wall.u.uPerson, { value: on ? 1 : 0, duration: 0.6, overwrite: true })
+  }
 
   let stream = null, video = null
   async function setCamera(on) {
@@ -141,28 +146,36 @@ export function createStudio(loader, renderer) {
     gsap.to(s.uCamOn, { value: 0.94, duration: 0.8 })
   }
 
-  const view = { yaw: 0.28, pitch: 0.03, ty: 0.28, tp: 0.03 }
+  const ZOOM = [0.42, 1.55]
+  const view = { yaw: 0.28, pitch: 0.03, zoom: 1, ty: 0.28, tp: 0.03, tz: 1 }
+  const zoom = f => { view.tz = THREE.MathUtils.clamp(view.tz * f, ...ZOOM) }
   function drag(dx, dy) {
     view.ty = THREE.MathUtils.clamp(view.ty - dx * 0.0045, -0.95, 0.95)
     view.tp = THREE.MathUtils.clamp(view.tp + dy * 0.003, -0.22, 0.3)
   }
-  let shift = [0, 0], size = [1, 1], dist = 420
+  let portrait = false, size = null, aimDrop = 22
+  const lens = { x: 0, y: 0, d: 420 }, goal = { ...lens }
   function update(time, dt) {
     s.uTime.value = time
     const k = 1 - Math.exp(-dt * 7)
-    view.yaw += (view.ty - view.yaw) * k; view.pitch += (view.tp - view.pitch) * k
-    camera.position.set(Math.sin(view.yaw) * dist * Math.cos(view.pitch), -22 + Math.sin(view.pitch) * dist, Math.cos(view.yaw) * dist * Math.cos(view.pitch))
-    camera.lookAt(0, -22, 0)
+    view.yaw += (view.ty - view.yaw) * k; view.pitch += (view.tp - view.pitch) * k; view.zoom += (view.tz - view.zoom) * k
+    for (const a in lens) lens[a] += (goal[a] - lens[a]) * k // glide when the panel changes size
+    if (size) camera.setViewOffset(...size, lens.x, lens.y, ...size)
+    const d = lens.d * view.zoom, y = -aimDrop * THREE.MathUtils.smoothstep(view.zoom, ZOOM[0], 1)
+    camera.position.set(Math.sin(view.yaw) * d * Math.cos(view.pitch), y + Math.sin(view.pitch) * d, Math.cos(view.yaw) * d * Math.cos(view.pitch))
+    camera.lookAt(0, y, 0)
   }
   function resize(w, h, pw, ph, free) { // free: the part of the screen the panel leaves open
-    size = [w, h]; shift = [w / 2 - (free.x + free.w / 2), h / 2 - (free.y + free.h / 2)]
-    const half = Math.tan(THREE.MathUtils.degToRad(15))
-    dist = Math.max(96 / half / (free.h / h), 62 / half / (free.w / h))
-    camera.aspect = w / h
-    camera.setViewOffset(w, h, shift[0], shift[1], w, h)
+    const first = !size, half = Math.tan(THREE.MathUtils.degToRad(15))
+    size = [w, h]; portrait = free.w / free.h < 0.9; aimDrop = portrait ? 12 : 22
+    wall.u.uPersonX.value = portrait ? -52 : -78
+    goal.x = w / 2 - (free.x + free.w / 2); goal.y = h / 2 - (free.y + free.h / 2)
+    goal.d = Math.max((portrait ? 66 : 96) / half / (free.h / h), (portrait ? 41 : 62) / half / (free.w / h))
+    if (first) Object.assign(lens, goal)
+    camera.aspect = w / h; camera.updateProjectionMatrix()
     s.uRes.value.set(pw, ph)
   }
   light()
   const compile = () => renderer.compileAsync(scene, camera)
-  return { compile, scene, camera, update, resize, drag, setRoom, setMirror, setGlass, setHour, setLed, setPerson, setCamera, view }
+  return { compile, scene, camera, update, resize, drag, zoom, resetZoom, setRoom, setMirror, setGlass, setHour, setLed, setPerson, setCamera, view }
 }

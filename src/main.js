@@ -109,34 +109,97 @@ document.addEventListener('click', e => {
     order.guong.value = t.dataset.try; order.guong.dispatchEvent(new Event('input', { bubbles: true })); goTo('#dat')
   } else if (t.dataset.try) {
     if (prepared) pick('guong', t.dataset.try); else prepareStudio(t.dataset.try)
-    goTo('#phong-thu')
+    openFull()
   }
   if ('order' in t.dataset) {
     for (const k of ['guong', 'kinh']) order[k].value = $(`[name="${k}"]:checked`, form).value
     order.led.checked = form.led.checked
     const room = ROOMS.find(r => r.id === $('[name="phong"]:checked', form).value)
     order.phong.value = room.ten
-    syncOrder(); goTo('#dat')
+    syncOrder(); closeFull(() => goTo('#dat'))
   }
 })
 
-const dragEl = $('.drag')
-let from = null
-dragEl.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY]; dragEl.setPointerCapture(e.pointerId); dragEl.classList.add('used') })
-dragEl.addEventListener('pointermove', e => { if (from) { studio?.drag(e.clientX - from[0], e.clientY - from[1]); from = [e.clientX, e.clientY] } })
-for (const ev of ['pointerup', 'pointercancel']) dragEl.addEventListener(ev, () => { from = null })
+// ---------- controls: a side panel on wide screens, one tab at a time on phones and in full view ----------
+const room = $('.room'), sizeBtn = $('.size'), tip = $('.tip'), touch = matchMedia('(pointer: coarse)').matches
+let full = false, opener = null, afterClose = null
+function openTab(name) {
+  $$('[data-tab]').forEach(b => { b.classList.toggle('cur', b.dataset.tab === name); b.setAttribute('aria-expanded', b.dataset.tab === name) })
+  $$('[data-g]').forEach(g => g.classList.toggle('cur', g.dataset.g === name))
+}
+$('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) openTab(b.classList.contains('cur') ? '' : b.dataset.tab) }) // tap again to fold away
+openTab('guong')
+
+function showFull(on) {
+  const apply = () => {
+    full = on
+    document.body.classList.toggle('full', on)
+    if (on) lenis?.stop(); else lenis?.start()
+    sizeBtn.textContent = on ? 'Đóng' : 'Toàn màn hình'
+    tip.textContent = !on ? 'Kéo để đi quanh gương' : touch ? 'Kéo để xoay, chụm để phóng to' : 'Kéo để xoay, lăn chuột để phóng to'
+    room.classList.remove('used')
+    studio?.resetZoom()
+    layout(); frame.draw?.()
+  }
+  if (calm || !document.startViewTransition) apply()
+  else { const v = document.startViewTransition(apply); for (const p of [v.ready, v.finished]) p.catch(() => {}) }
+}
+// The room opens over the page and leaves the scroll position alone. The phone's Back button closes it.
+function openFull() {
+  if (full) return
+  prepareStudio(); openMenu(false)
+  opener = document.activeElement
+  history.scrollRestoration = 'manual'
+  history.pushState({ full: true }, '')
+  showFull(true); sizeBtn.focus({ preventScroll: true })
+}
+const closeFull = then => { afterClose = then; if (full) history.back(); else then?.() }
+addEventListener('popstate', () => {
+  if (!full) return
+  history.scrollRestoration = 'auto'
+  showFull(false); opener?.focus?.({ preventScroll: true })
+  const then = afterClose; afterClose = null
+  if (then) setTimeout(then, 60) // once the page can scroll again
+})
+if (history.state?.full) history.replaceState(null, '') // reloaded while the room was open
+sizeBtn.addEventListener('click', () => (full ? closeFull() : openFull()))
+addEventListener('keydown', e => e.key === 'Escape' && full && closeFull())
+
+const dragEl = $('.drag'), fingers = new Map()
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }
+dragEl.addEventListener('pointerdown', e => { fingers.set(e.pointerId, [e.clientX, e.clientY]); dragEl.setPointerCapture(e.pointerId); room.classList.add('used') })
+dragEl.addEventListener('pointermove', e => {
+  const from = fingers.get(e.pointerId)
+  if (!from) return
+  const before = fingers.size === 2 && spread()
+  fingers.set(e.pointerId, [e.clientX, e.clientY])
+  if (before) { if (full) studio?.zoom(before / spread()) } else studio?.drag(e.clientX - from[0], e.clientY - from[1])
+})
+for (const ev of ['pointerup', 'pointercancel']) dragEl.addEventListener(ev, e => fingers.delete(e.pointerId))
+dragEl.addEventListener('wheel', e => { if (full) { e.preventDefault(); studio?.zoom(Math.exp(e.deltaY * 0.0012)); room.classList.add('used') } }, { passive: false })
 
 let quality = 1, slow = 0 // weak GPU: draw fewer pixels instead of dropping frames
 function resize() {
   if (!renderer) return
   const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight
-  renderer.setPixelRatio(Math.min(devicePixelRatio, w < 800 ? 1.6 : 1.75) * quality)
-  renderer.setSize(w, h, false)
-  story.resize(w, h, c.width, c.height)
-  const wide = w > 860
-  studio.resize(w, h, c.width, c.height, wide ? { x: panel.offsetWidth + 24, y: 0, w: w - panel.offsetWidth - 24, h } : { x: 0, y: 56, w, h: stage.clientHeight - panel.offsetHeight - 56 })
+  const ratio = Math.min(devicePixelRatio, w < 800 ? 1.6 : 1.75) * quality
+  if (c.width !== Math.floor(w * ratio) || c.height !== Math.floor(h * ratio)) { // resizing clears the picture, so only when needed
+    renderer.setPixelRatio(ratio); renderer.setSize(w, h, false)
+    story.resize(w, h, c.width, c.height)
+  }
+  layout()
 }
-new ResizeObserver(resize).observe(panel)
+function layout() { // tell the 3D room which part of the screen the controls leave open
+  const compact = full || innerWidth <= 860
+  room.classList.toggle('compact', compact)
+  room.style.setProperty('--top', `${panel.offsetTop - 12}px`) // the buttons sit just above the panel
+  if (!renderer) return
+  const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight, side = panel.offsetWidth + 24
+  const top = compact && innerWidth <= 860 ? 64 : 0 // below the header or the close button
+  studio.resize(w, h, c.width, c.height, compact ? { x: 0, y: top, w, h: panel.offsetTop - top } : { x: side, y: 0, w: w - side, h: room.clientHeight })
+}
+const watch = new ResizeObserver(layout)
+watch.observe(panel); watch.observe(room)
 addEventListener('resize', resize)
 
 const pointer = { x: 0, y: 0, tx: 0, ty: 0 }
@@ -169,11 +232,12 @@ function frame(ms) {
     root.style.setProperty('--chap-ink', m.ink); root.style.setProperty('--chap-wall', m.wall)
   }
 
-  const top = studioEl.getBoundingClientRect().top, inStudio = top < innerHeight
+  const top = studioEl.getBoundingClientRect().top, inStudio = full || top < innerHeight
   if (top < innerHeight * 3) prepareStudio()
   document.body.classList.toggle('after', $('#sau-tam').getBoundingClientRect().top < 60)
   if (renderer) {
-    const below = studioEl.getBoundingClientRect().bottom < 0, covered = !inStudio && $('#sau-tam').getBoundingClientRect().top <= 0
+    const below = !full && studioEl.getBoundingClientRect().bottom < 0, covered = !inStudio && $('#sau-tam').getBoundingClientRect().top <= 0
+    room.classList.toggle('building', !studioReady)
     if (inStudio && !below) { if (!studioReady) return; studio.update(calm ? 0 : ms / 1000, dt); renderer.render(studio.scene, studio.camera) }
     else if (storyReady && !below && !covered) { story.update(at, calm ? 0 : ms / 1000, pointer); renderer.render(story.scene, story.camera) }
   }
@@ -206,7 +270,9 @@ const contacts = [SHOP.dienThoai && ['tel:' + SHOP.dienThoai, SHOP.dienThoai], S
 $('footer address').innerHTML = contacts.length ? contacts.map(([h, t]) => `<a href="${h}">${t}</a>`).join('') : 'Thông tin liên hệ đang được cập nhật.'
 syncOrder()
 
+frame.draw = () => studioReady && full && (studio.update(calm ? 0 : last / 1000, 0), renderer.render(studio.scene, studio.camera)) // so the cross-fade ends on the room
 resize()
+tip.textContent = 'Kéo để đi quanh gương'
 if (renderer) renderer.setAnimationLoop(frame)
 else { document.body.classList.add('after'); $('.head p').textContent = 'Treo cạnh nhau theo đúng tỉ lệ thật. Chạm vào một tấm để đặt.' }
 

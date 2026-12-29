@@ -161,7 +161,7 @@ void main(){
 
 const WALL_FRAG = /* glsl */`
 varying vec2 vP;
-uniform vec3 uWall; uniform sampler2D uSil; uniform float uReveal, uTile, uPerson, uFloorY; uniform sampler2D uMan;
+uniform vec3 uWall; uniform sampler2D uSil; uniform float uReveal, uTile, uPerson, uPersonX, uFloorY; uniform sampler2D uMan;
 ${NOISE}${ENV}${SUN}
 vec4 sil(vec2 p, float lod){ // painted silhouette of the mirror, 160 cm square
   vec2 uv = p / 160. + .5; vec2 e = smoothstep(vec2(0.), vec2(.03), uv) * smoothstep(vec2(1.), vec2(.97), uv);
@@ -184,7 +184,7 @@ void main(){
   // sunlight that came through the coloured glass lands on the wall as colour
   light = light * (1. - .3 * sh.a * min(1., uSunAmt * 2.)) + sh.rgb * uSunCol * uSunAmt * (.45 + .75 * sun);
   if(uPerson > .01){ // someone 165 cm tall stands next to it
-    vec2 q = vec2((p.x + 128.) / 100., (p.y - uFloorY) / 200.);
+    vec2 q = vec2((p.x - uPersonX + 50.) / 100., (p.y - uFloorY) / 200.);
     if(q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.) light *= 1. - textureLod(uMan, q, 1.6).a * .5 * uPerson;
   }
   vec3 col = wall * light;
@@ -288,7 +288,7 @@ export function makeMirror(m, shared, defines = {}, seed = 1) {
 }
 
 export function makeWall(shared, defines = {}) {
-  const u = { uWall: { value: new THREE.Color() }, uSil: { value: null }, uReveal: { value: 1 }, uTile: { value: 0 }, uPerson: { value: 0 }, uMan: { value: null }, uFloorY: { value: -150 } }
+  const u = { uWall: { value: new THREE.Color() }, uSil: { value: null }, uReveal: { value: 1 }, uTile: { value: 0 }, uPerson: { value: 0 }, uPersonX: { value: -78 }, uMan: { value: null }, uFloorY: { value: -150 } }
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1200), new THREE.ShaderMaterial({
     uniforms: { ...shared, ...u }, defines,
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
