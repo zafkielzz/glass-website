@@ -8,6 +8,7 @@ import { SHOP } from './config.js'
 import { orderMessage } from './order.js'
 import { createStory, locate, screenOf, LENGTH } from './story.js'
 import { createStudio } from './studio.js'
+import { createBot, FAQ } from './bot.js'
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)]
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches
@@ -23,11 +24,12 @@ $('#chapters').innerHTML = MIRRORS.map((m, i) => `
   </article>`).join('')
 $('#menu ul').innerHTML = MIRRORS.map((m, i) => `<li><button data-go="${i}"><img src="${thumb(m.id)}" alt="" width="26" height="34" loading="lazy"><span>${m.ten}</span><span>${clock(m.gio)}</span></button></li>`).join('')
 $('#sau-tam .row').innerHTML = MIRRORS.map(m => `<li style="--h:${m.size[1]}"><button data-try="${m.id}"><img src="${thumb(m.id)}" alt="Gương ${m.ten}" loading="lazy"><b>${m.ten}</b><span>${cm(m)}</span></button></li>`).join('')
+$('.faq div').innerHTML = FAQ.map(([q, a]) => `<details name="faq"><summary>${q}</summary><p>${a}</p></details>`).join('')
 $('#story').style.height = `calc(${LENGTH + 1} * 100svh)`
 
 const radio = (name, value, label, inner) => `<label title="${label}"><input type="radio" name="${name}" value="${value}" aria-label="${label}">${inner}</label>`
 $('.f-guong .opts').innerHTML = MIRRORS.map(m => radio('guong', m.id, m.ten, `<img src="${thumb(m.id)}" alt="" loading="lazy">`)).join('')
-$('.f-phong .opts').innerHTML = ROOMS.map(r => radio('phong', r.id, r.ten, `<span>${r.ten}</span>`)).join('')
+$('.f-phong .opts').innerHTML = ROOMS.map(r => radio('phong', r.id, r.ten, `<span>${r.ten}</span>`)).join('') + '<label class="own"><input type="file" accept="image/*" aria-label="Ướm gương lên ảnh tường nhà bạn"><span>Ảnh nhà bạn</span></label>'
 $('.f-kinh .opts').innerHTML = Object.entries(GLASS).map(([k, g]) => radio('kinh', k, g.ten, `<i style="--a:${g.c[0]};--b:${g.c[1]};--c:${g.c[2]}"></i>`)).join('')
 
 // ---------- scrolling ----------
@@ -51,6 +53,13 @@ const lenis = calm || !renderer ? null : new Lenis({ lerp: 0.09, ...touch && { e
 // Lenis' touch listeners make the browser wait for our code before every swipe. Fingers scroll natively; Lenis only does the menu jumps, which a touch stops.
 if (touch) addEventListener('touchstart', () => lenis?.isScrolling === 'smooth' && lenis.scrollTo(scrollY, { immediate: true }), { passive: true })
 
+const zalo = SHOP.zalo && `https://zalo.me/${SHOP.zalo.replace(/\D/g, '')}`
+const bot = createBot($('#bot'), $('.ask'), {
+  shop: SHOP.ten, mirrors: MIRRORS, rooms: ROOMS,
+  contact: zalo ? `<a href="${zalo}" target="_blank" rel="noopener">Nhắn Zalo cho xưởng</a>` : '',
+  card: (m, a) => `<span class="pickc"><img src="${thumb(m.id)}" alt="" width="54" height="70"><b>${m.ten}</b><span>${cm(m)}, kính ${GLASS[m.kinh].ten.toLowerCase()}</span><span class="acts">${renderer ? `<button type="button" data-try="${m.id}" data-room="${a.noi}" data-led="${a.den}">Treo thử</button>` : ''}<button type="button" data-buy="${m.id}" data-room="${a.noi}" data-led="${a.den}">Đặt tấm này</button></span></span>`,
+})
+
 let storyReady = false, studioReady = false, seen = scrollY // seen: the scroll position the 3D shows
 const ready = () => document.body.classList.remove('loading')
 if (renderer) {
@@ -71,7 +80,25 @@ const form = $('.panel'), order = $('.order')
 const pick = (name, value) => { const el = $(`[name="${name}"][value="${value}"]`, form); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })) }
 const note = $('.note'), noteText = note.textContent
 form.addEventListener('input', e => { if (e.target.name === 'gio') { $('.hour output').textContent = clock(+e.target.value); studio?.setHour(+e.target.value) } })
+// The visitor's own wall, from the phone's camera or a saved picture. The picture never leaves the device.
+let photoOn = false
+const own = $('.own')
+async function usePhoto(input) {
+  const file = input.files[0]
+  input.value = '' // so the same picture can be chosen again
+  if (!file) return
+  try {
+    const raw = await createImageBitmap(file), k = Math.min(1, 2048 / Math.max(raw.width, raw.height)) // a phone photo at full size would take 50 MB of graphics memory
+    studio.setPhoto(await createImageBitmap(raw, { resizeWidth: Math.round(raw.width * k), resizeHeight: Math.round(raw.height * k), resizeQuality: 'high', imageOrientation: 'flipY' }))
+    raw.close()
+  } catch { tip.textContent = 'Không đọc được ảnh này, bạn thử ảnh khác.'; room.classList.remove('used'); return }
+  const picked = $('[name="phong"]:checked', form)
+  if (picked) picked.checked = false
+  photoOn = true; own.classList.add('on')
+  if (full) setTip(); else openFull()
+}
 form.addEventListener('change', async e => {
+  if (e.target.type === 'file') return usePhoto(e.target)
   const { name, value, checked } = e.target
   if (name === 'guong') {
     studio?.setMirror(value, !calm); 
@@ -83,6 +110,7 @@ form.addEventListener('change', async e => {
   if (name === 'led') studio?.setLed(checked)
   if (name === 'nguoi') studio?.setPerson(checked)
   if (name === 'phong') {
+    if (photoOn) { photoOn = false; own.classList.remove('on'); studio.setPhoto(null); setTip() }
     form.classList.add('busy')
     try { await studio?.setRoom(value); note.textContent = noteText } catch { note.textContent = 'Chưa tải được căn phòng này. Kiểm tra mạng rồi chọn lại.' }
     form.classList.remove('busy')
@@ -92,31 +120,37 @@ form.addEventListener('change', async e => {
   }
 })
 let prepared = false
-function prepareStudio(id = 'nang') {
+function prepareStudio(id = 'nang', roomId = 'khach') {
   if (prepared) return
   prepared = true
-  pick('guong', id); pick('phong', 'khach'); $('.hour output').textContent = clock(16)
-  studio?.setRoom('khach').then(studio.compile).then(() => {
+  pick('guong', id); pick('phong', roomId); $('.hour output').textContent = clock(16)
+  studio?.setRoom(roomId).then(studio.compile).then(() => {
     // draw it once, then cover it in the same task: uploads every texture without being seen
     studio.update(0, 0); renderer.render(studio.scene, studio.camera)
     story.update(locate(seen / stage.clientHeight), performance.now() / 1000, pointer); renderer.render(story.scene, story.camera)
   }).catch(() => {}).finally(() => { studioReady = true }) // a failed room is already reported in the panel
 }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-try],[data-go],[data-order]')
+  const t = e.target.closest('[data-try],[data-go],[data-order],[data-buy],[data-ask]')
   if (!t) return
-  if (t.dataset.go) { openMenu(false); goTo(screenOf(+t.dataset.go) * stage.clientHeight, { duration: 2.2 }) }
-  if (t.dataset.try && !renderer) { // no 3D on this device: go straight to ordering
-    order.guong.value = t.dataset.try; order.guong.dispatchEvent(new Event('input', { bubbles: true })); goTo('#dat')
-  } else if (t.dataset.try) {
-    if (prepared) pick('guong', t.dataset.try); else prepareStudio(t.dataset.try)
+  const d = t.dataset // room and led: the bot's answers ride along with its buttons
+  if ('ask' in d) bot.toggle(true)
+  if (d.go) { openMenu(false); goTo(screenOf(+d.go) * stage.clientHeight, { duration: 2.2 }) }
+  const buy = d.buy || (!renderer && d.try) // no 3D on this device: go straight to ordering
+  if (buy) {
+    order.guong.value = buy; order.guong.dispatchEvent(new Event('input', { bubbles: true }))
+    if (d.room) { order.phong.value = ROOMS.find(r => r.id === d.room).ten; order.led.checked = d.led === 'co'; syncOrder() }
+    bot.toggle(false); goTo('#dat')
+  } else if (d.try) {
+    if (!prepared) prepareStudio(d.try, d.room); else { pick('guong', d.try); if (d.room) pick('phong', d.room) }
+    if (d.led === 'co' && !form.led.checked) form.led.click()
     openFull()
   }
   if ('order' in t.dataset) {
     for (const k of ['guong', 'kinh']) order[k].value = $(`[name="${k}"]:checked`, form).value
     order.led.checked = form.led.checked
-    const room = ROOMS.find(r => r.id === $('[name="phong"]:checked', form).value)
-    order.phong.value = room.ten
+    const room = ROOMS.find(r => r.id === $('[name="phong"]:checked', form)?.value) // none while the visitor's own photo is up
+    if (room) order.phong.value = room.ten
     syncOrder(); closeFull(() => goTo('#dat'))
   }
 })
@@ -131,14 +165,18 @@ function openTab(name) {
 $('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) openTab(b.classList.contains('cur') ? '' : b.dataset.tab) }) // tap again to fold away
 openTab('guong')
 
+function setTip() {
+  const more = !full ? '' : touch ? ', chụm để ' : ', lăn chuột để '
+  tip.textContent = photoOn ? 'Kéo để dời gương' + (more && more + 'đổi cỡ') : more ? 'Kéo để xoay' + more + 'phóng to' : 'Kéo để đi quanh gương'
+  room.classList.remove('used')
+}
 function showFull(on) {
   const apply = () => {
     full = on
     document.body.classList.toggle('full', on)
     if (on) lenis?.stop(); else lenis?.start()
     sizeBtn.textContent = on ? 'Đóng' : 'Toàn màn hình'
-    tip.textContent = !on ? 'Kéo để đi quanh gương' : touch ? 'Kéo để xoay, chụm để phóng to' : 'Kéo để xoay, lăn chuột để phóng to'
-    room.classList.remove('used')
+    setTip()
     studio?.resetZoom()
     layout(); frame.draw?.()
   }
@@ -226,7 +264,8 @@ function frame(ms) {
   chaps.forEach((el, i) => { el.classList.toggle('on', i === active); el.classList.toggle('past', i < at.i || (i === at.i && at.p >= end)) })
   document.body.classList.toggle('begun', scrollY > 40)
   const y = s => $(s).getBoundingClientRect().top < H / 2
-  const place = y('#dat') ? 'Đặt gương' : y('#phong-thu') ? 'Phòng thử' : y('#sau-tam') ? 'Cả sáu tấm' : ''
+  const place = y('#dat') ? 'Đặt gương' : y('#xuong') ? 'Xưởng' : y('#phong-thu') ? 'Phòng thử' : y('#sau-tam') ? 'Cả sáu tấm' : ''
+  document.body.classList.toggle('in-room', place === 'Phòng thử') // phones: the room's own buttons own the bottom corner
   const m = MIRRORS[at.i], tried = place && form.elements.guong.value
   setText(nowTime, place === 'Phòng thử' ? clock(+form.elements.gio.value) : place ? '' : clock(at.hour))
   setText(nowName, place || m.ten)
@@ -250,14 +289,29 @@ function frame(ms) {
 // ---------- order ----------
 order.guong.innerHTML = MIRRORS.map(m => `<option value="${m.id}">${m.ten}</option>`).join('')
 order.kinh.innerHTML = Object.entries(GLASS).map(([k, g]) => `<option value="${k}">${g.ten}</option>`).join('')
-const status = $('.send p')
+const status = $('.send p'), sendBtn = $('#send')
+const endpoint = SHOP.nhanDon || (import.meta.env.DEV ? '/don' : '') // while developing, vite.config.js prints the order in the terminal
+if (!endpoint) sendBtn.remove()
+else {
+  order.sdt.required = true // the workshop needs a way to answer
+  sendBtn.addEventListener('click', async () => {
+    if (!order.reportValidity()) return
+    sendBtn.disabled = true; status.textContent = 'Đang gửi...'
+    try {
+      const body = new URLSearchParams({ _subject: `Đơn gương ${order.guong.selectedOptions[0].text}`, name: order.ten.value, phone: order.sdt.value, message: $('.msg pre').textContent })
+      if (!(await fetch(endpoint, { method: 'POST', headers: { Accept: 'application/json' }, body })).ok) throw 0
+      status.textContent = `Đã gửi đơn. ${SHOP.ten} sẽ liên lạc lại với bạn qua số ${order.sdt.value}.` // stays disabled until the order changes: no double orders
+    } catch { sendBtn.disabled = false; status.textContent = 'Chưa gửi được. Bạn kiểm tra mạng rồi bấm lại, hoặc chép tin nhắn và gửi qua Zalo.' }
+  })
+}
 function syncOrder() {
   const m = MIRRORS.find(x => x.id === order.guong.value), size = `${cm(m)} (cỡ mẫu)`
   order.co.options[0].textContent = size
   $('.custom').hidden = order.co.value !== 'khac'
+  for (const i of $$('.custom input')) i.disabled = $('.custom').hidden // a hidden box must not block sending
   const v = Object.fromEntries(new FormData(order))
   $('.msg pre').textContent = orderMessage({ ...v, shop: SHOP.ten, guong: m.ten, coGoc: size, kinh: GLASS[v.kinh].ten, led: order.led.checked })
-  status.textContent = ''
+  status.textContent = ''; sendBtn.disabled = false
 }
 order.addEventListener('input', e => {
   if (e.target.name === 'guong') order.kinh.value = MIRRORS.find(m => m.id === order.guong.value).kinh
@@ -269,14 +323,14 @@ $('#copy').addEventListener('click', async () => {
     status.textContent = SHOP.zalo ? 'Đã chép. Mở Zalo rồi dán vào khung chat.' : 'Đã chép tin nhắn.'
   } catch { getSelection().selectAllChildren($('.msg pre')); status.textContent = 'Trình duyệt chặn chép tự động. Tin nhắn đã được bôi đen, bạn bấm Ctrl+C.' }
 })
-if (SHOP.zalo) Object.assign($('#zalo'), { hidden: false, href: `https://zalo.me/${SHOP.zalo.replace(/\D/g, '')}` })
-const contacts = [SHOP.dienThoai && ['tel:' + SHOP.dienThoai, SHOP.dienThoai], SHOP.zalo && [`https://zalo.me/${SHOP.zalo.replace(/\D/g, '')}`, 'Zalo'], SHOP.email && ['mailto:' + SHOP.email, SHOP.email], SHOP.facebook && [SHOP.facebook, 'Facebook']].filter(Boolean)
+if (zalo) Object.assign($('#zalo'), { hidden: false, href: zalo })
+const contacts = [SHOP.dienThoai && ['tel:' + SHOP.dienThoai.replace(/\s/g, ''), SHOP.dienThoai], zalo && [zalo, 'Zalo'], SHOP.email && ['mailto:' + SHOP.email, SHOP.email], SHOP.facebook && [SHOP.facebook, 'Facebook']].filter(Boolean)
 $('footer address').innerHTML = contacts.length ? contacts.map(([h, t]) => `<a href="${h}">${t}</a>`).join('') : 'Thông tin liên hệ đang được cập nhật.'
 syncOrder()
 
 frame.draw = () => studioReady && full && (studio.update(calm ? 0 : last / 1000, 0), renderer.render(studio.scene, studio.camera)) // so the cross-fade ends on the room
 resize()
-tip.textContent = 'Kéo để đi quanh gương'
+setTip()
 if (renderer) renderer.setAnimationLoop(frame)
 else { document.body.classList.add('after'); $('.head p').textContent = 'Treo cạnh nhau theo đúng tỉ lệ thật. Chạm vào một tấm để đặt.' }
 

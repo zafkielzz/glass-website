@@ -8,6 +8,12 @@
   <meta name="theme-color" content="#b9b3d2">
   <meta property="og:title" content="Lưu Ly | Gương ghép kính màu">
   <meta property="og:description" content="Gương không có màu của riêng mình. Nó mượn của bạn.">
+  <meta property="og:type" content="website">
+  <!-- VITE_SITE_URL nằm trong file .env: mạng xã hội chỉ nhận đường dẫn ảnh đầy đủ -->
+  <meta property="og:image" content="%VITE_SITE_URL%/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="preload" as="image" href="./sky/suong.webp" crossorigin>
 </head>
@@ -24,9 +30,16 @@
         <span class="now-time"></span>
         <svg viewBox="0 0 12 8" width="12" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
       </button>
-      <div id="menu"><div><ul></ul><p><a href="#sau-tam">Cả sáu tấm</a><a href="#phong-thu">Phòng thử 3D</a><a href="#dat">Đặt gương</a></p></div></div>
+      <div id="menu"><div><ul></ul><p><a href="#sau-tam">Cả sáu tấm</a><a href="#phong-thu">Phòng thử 3D</a><a href="#xuong">Xưởng và hỏi đáp</a><a href="#dat">Đặt gương</a></p></div></div>
     </nav>
   </header>
+
+  <button type="button" class="cta ask" aria-expanded="false" aria-controls="bot">Tư vấn<span> nhanh</span></button>
+  <aside id="bot" class="bot" aria-label="Tư vấn nhanh" hidden data-lenis-prevent>
+    <p class="bot-top"><b>Tư vấn nhanh</b><span>trả lời tự động</span><button type="button" class="bot-x" aria-label="Đóng tư vấn">&times;</button></p>
+    <div class="bot-log" role="log" aria-live="polite"></div>
+    <div class="bot-opts"></div>
+  </aside>
 
   <main id="top">
     <section id="story" aria-label="Một ngày của tấm gương">
@@ -73,13 +86,32 @@
       </div>
     </section>
 
+    <!-- NỘI DUNG GIẢ LẬP: chờ chủ xưởng viết lại cho đúng cách mình làm -->
+    <section id="xuong">
+      <div class="how">
+        <h2>Làm tay, từng mảnh một</h2>
+        <p>Lưu Ly là một xưởng nhỏ. Mỗi tấm gương đi qua một đôi tay, từ nét vẽ đầu tiên đến lúc gắn móc treo.</p>
+        <ol>
+          <li><b>Vẽ mẫu.</b> Bản vẽ đúng cỡ thật, chia sẵn từng mảnh kính.</li>
+          <li><b>Cắt kính.</b> Kính màu và gương được cắt tay theo nét vẽ, mài nhẵn từng cạnh.</li>
+          <li><b>Ghép chì.</b> Các mảnh được bọc viền rồi hàn lại thành một tấm liền.</li>
+          <li><b>Hoàn thiện.</b> Lau sạch, soát từng mối hàn, gắn móc treo ở lưng.</li>
+        </ol>
+      </div>
+      <div class="faq">
+        <h3>Hay được hỏi</h3>
+        <div></div>
+        <p>Còn câu khác? <button type="button" class="cta" data-ask>Hỏi trợ lý</button></p>
+      </div>
+    </section>
+
     <section id="dat">
       <div class="how">
         <h2>Đặt một tấm cho nhà bạn</h2>
         <p>Mỗi tấm được làm riêng, nên cỡ, màu kính và đèn đều đổi được.</p>
         <ol>
-          <li><b>Chọn mẫu.</b> Điền vài dòng bên cạnh, web soạn sẵn tin nhắn cho bạn.</li>
-          <li><b>Gửi tin.</b> Kèm ảnh bức tường sẽ treo thì càng dễ tư vấn.</li>
+          <li><b>Chọn mẫu.</b> Điền vài dòng bên cạnh, web soạn sẵn đơn cho bạn.</li>
+          <li><b>Gửi cho xưởng.</b> Gửi thêm ảnh bức tường sẽ treo qua Zalo thì càng dễ tư vấn.</li>
           <li><b>Chốt bản vẽ và giá.</b> Bạn xem bản vẽ đúng cỡ trước khi làm.</li>
           <li><b>Nhận gương.</b> Hẹn ngày giao và cách treo cho an toàn.</li>
         </ol>
@@ -94,11 +126,11 @@
         </div>
         <label>Sẽ treo ở<input name="phong" placeholder="Phòng khách, tiệm tóc..."></label>
         <label>Tên bạn<input name="ten" autocomplete="name"></label>
-        <label>Số điện thoại<input name="sdt" type="tel" autocomplete="tel"></label>
+        <label>Số điện thoại<input name="sdt" type="tel" autocomplete="tel" inputmode="tel" pattern="[0-9+ .]{9,15}" title="Số điện thoại để xưởng gọi lại"></label>
         <label class="check wide"><input type="checkbox" name="led" role="switch"><span>Có đèn LED sau gương</span></label>
         <label class="wide">Ghi chú<textarea name="ghiChu" rows="2"></textarea></label>
         <div class="wide msg"><span>Tin nhắn của bạn</span><pre></pre></div>
-        <div class="wide send"><button type="button" class="cta" id="copy">Chép tin nhắn</button><a class="cta ghost" id="zalo" target="_blank" rel="noopener" hidden>Mở Zalo</a><p role="status"></p></div>
+        <div class="wide send"><button type="button" class="cta" id="send">Gửi đơn</button><button type="button" class="cta" id="copy">Chép tin nhắn</button><a class="cta ghost" id="zalo" target="_blank" rel="noopener" hidden>Mở Zalo</a><p role="status"></p></div>
       </form>
     </section>
   </main>
