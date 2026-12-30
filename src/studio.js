@@ -7,18 +7,92 @@ import { MIRRORS, ROOMS } from './data.js'
 import { canvasTexture, glassColors, lightUniforms, makeMirror, makeWall, picture } from './glass.js'
 
 const FLOOR = -150 // the mirror's centre hangs 150 cm above the floor
+const CEILING = 285, SIDE = 430, DEPTH = 1100 // cm: ceiling height, how far the side walls stand from the mirror, how deep the room is
 // hour, sun colour, sun strength, light patch position, room tint, ambient
 const DAY = [
   [5, '#ffb7a0', 0.08, -110, '#6d7396', 0.8], [7, '#ffd2a0', 0.6, -95, '#d8cfd0', 0.82], [10, '#fff1d0', 0.6, -50, '#ffffff', 0.84],
   [13, '#fffaf0', 0.45, 10, '#ffffff', 0.9], [16, '#ffe2ac', 0.6, 60, '#fff3e2', 0.84], [18, '#ff9e4d', 0.8, 105, '#eab58c', 0.72],
   [19.5, '#8a6fb0', 0.1, 120, '#5b5478', 0.7], [23, '#5b6cc0', 0.04, 130, '#34385c', 0.68],
 ].map(([h, c, a, x, t, m]) => ({ h, c: new THREE.Color(c), a, x, t: new THREE.Color(t), m }))
-// model, x, stands on the piece before it?, z, turn
+const solid = (geometry, color, roughness = 0.6, metalness = 0, map = null) => new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness, metalness, map, side: THREE.DoubleSide }))
+const at = (mesh, x, y, z) => { mesh.position.set(x, y, z); return mesh }
+const CHROME = ['#d9dde0', 0.18, 1]
+// Poly Haven has no washstand, so this one is built here. In cm, its back on the wall, standing on the floor.
+function vanity() {
+  const grain = canvasTexture(128, x => { // wood: pale board, darker streaks along the grain
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128)
+    for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(60,35,15,${0.04 + Math.random() * 0.1})`; x.fillRect(Math.random() * 128, 0, 0.6 + Math.random() * 2.2, 128) }
+  })
+  const g = new THREE.Group(), bowl = [[0, 1.2], [13, 1.2], [19, 7], [20.5, 13], [21.5, 13], [20.5, 6], [14, 0], [0, 0]].map(p => new THREE.Vector2(...p))
+  g.add(
+    at(solid(new THREE.BoxGeometry(92, 10, 36), '#2b2724'), 0, 5, 20), // plinth
+    at(solid(new THREE.BoxGeometry(100, 70, 44), '#8a6748', 0.6, 0, grain), 0, 45, 22),
+    at(solid(new THREE.BoxGeometry(106, 3.5, 50), '#f1efe9', 0.22), 0, 81.75, 25), // stone top
+    at(solid(new THREE.LatheGeometry(bowl, 48), '#fbfbf8', 0.12), 0, 83.5, 29),
+    at(solid(new THREE.CylinderGeometry(1.3, 1.6, 19, 20), ...CHROME), 0, 93, 6), // tap
+    at(solid(new THREE.CylinderGeometry(1.1, 1.1, 13, 16).rotateX(Math.PI / 2), ...CHROME), 0, 101.4, 12),
+  )
+  for (const x of [-25, 25]) g.add(at(solid(new THREE.BoxGeometry(49, 66, 1.2), '#a8825e', 0.55, 0, grain), x, 45, 44.4), at(solid(new THREE.BoxGeometry(1.2, 14, 1.6), '#2b2724', 0.4), x * 0.14, 45, 45.6)) // doors, handles
+  g.userData.top = 83.5 // things stand on the stone, not on the tap
+  return g
+}
+function towel() {
+  const g = new THREE.Group()
+  g.add(at(solid(new THREE.CylinderGeometry(0.9, 0.9, 46, 16).rotateZ(Math.PI / 2), ...CHROME), 0, 0, 5), at(solid(new THREE.BoxGeometry(34, 54, 2.4), '#e9e1d2', 1), 0, -25, 5), at(solid(new THREE.BoxGeometry(34.3, 3.2, 2.7), '#8fa9a6', 1), 0, -45, 5))
+  for (const x of [-21, 21]) g.add(at(solid(new THREE.CylinderGeometry(0.9, 0.9, 5, 12).rotateX(Math.PI / 2), ...CHROME), x, 0, 2.5))
+  return g
+}
+function rug(w, d, color, edge) {
+  const map = canvasTexture(256, x => {
+    const h = x.canvas.height
+    x.fillStyle = color; x.fillRect(0, 0, 256, h)
+    for (let i = 0; i < 5000; i++) { x.fillStyle = i % 2 ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.06)'; x.fillRect(Math.random() * 256, Math.random() * h, 2, 1) } // weave
+    x.strokeStyle = edge; x.lineWidth = 5; x.strokeRect(11, 11, 234, h - 22); x.lineWidth = 1.5; x.strokeRect(19, 19, 218, h - 38)
+  }, Math.round(256 * d / w))
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 1 }))
+}
+// Our own prints for the picture frames: arches and a sun in the glass colours.
+function painting(colors) {
+  const map = canvasTexture(256, x => {
+    x.fillStyle = '#efe6d6'; x.fillRect(0, 0, 256, 256)
+    x.fillStyle = colors[1]; x.beginPath(); x.arc(196, 62, 22, 0, 7); x.fill()
+    colors.forEach((c, i) => { x.fillStyle = c; x.beginPath(); x.arc(72 + i * 56, 196, 92 - i * 26, Math.PI, 0); x.fill() })
+  })
+  map.flipY = false // as glTF textures are
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.9 })
+}
+
+// What stands in each room, in cm from the mirror (x) and from the wall (z). The mirror hangs 108 to 192 cm up, so nothing under it is taller than 105.
+// m: a model, or make: a thing built above, or rug: [width, depth, colour, border]. turn, s: rotation and scale.
+// on: stands on the floor piece listed before it. y: hangs on the wall, centred this high. top: 1 hangs from the ceiling.
+// art: three colours for the print inside a picture frame.
 const PROPS = {
-  khach: [['modern_wooden_cabinet', 6, 0, 26, 0], ['potted_plant_02', -52, 1, 26, 0.6], ['ceramic_vase_01', 58, 1, 28, 0]],
-  ngu: [['mid_century_lounge_chair', 88, 0, 62, -0.6], ['side_table_tall_01', -78, 0, 30, 0], ['ceramic_vase_01', -78, 1, 30, 1]],
-  tam: [['side_table_tall_01', 74, 0, 28, 0], ['potted_plant_04', 74, 1, 28, 0]],
-  cafe: [['modern_arm_chair_01', 88, 0, 60, -0.5], ['potted_plant_02', -84, 0, 34, 0]],
+  khach: [
+    { m: 'Sofa_01', x: 0, z: 44, s: 1.1 },
+    { m: 'side_table_tall_01', x: -134, z: 26 }, { m: 'potted_plant_02', x: -134, z: 26, on: 1, turn: 0.6 },
+    { m: 'coffee_table_round_01', x: 4, z: 160, s: 0.7 }, { m: 'ceramic_vase_01', x: -8, z: 156, on: 1, s: 0.8 },
+    { m: 'mid_century_lounge_chair', x: 172, z: 90, turn: -0.75 }, { m: 'hanging_picture_frame_02', x: 152, y: 160, art: ['#c8553d', '#e3a84a', '#2f5d50'] },
+    { rug: [300, 190, '#d9d0bf', '#9a8b74'], x: 10, z: 125 },
+  ],
+  ngu: [
+    { m: 'vintage_day_bed', x: 0, z: 44, s: 0.9 },
+    { m: 'painted_wooden_nightstand', x: -124, z: 28 }, { m: 'ceramic_vase_01', x: -124, z: 28, on: 1, turn: 1 },
+    { m: 'modern_ceiling_lamp_01', x: -124, z: 30, top: 1 }, { m: 'hanging_picture_frame_01', x: 138, y: 152, art: ['#b86a93', '#e9b872', '#8298a5'] },
+    { rug: [230, 150, '#8f6f62', '#e6d9c8'], x: 0, z: 150 },
+  ],
+  tam: [
+    { make: vanity, x: 0, z: -2 }, { m: 'potted_plant_04', x: -38, z: 14, on: 1 },
+    { m: 'modern_ceiling_lamp_01', x: -92, z: 26, top: 1 }, { make: towel, x: 118, y: 96 },
+    { m: 'potted_plant_02', x: -150, z: 40, turn: 2.2 },
+    { rug: [96, 58, '#e9e4d8', '#b9c4c2'], x: 0, z: 88 },
+  ],
+  cafe: [
+    { m: 'round_wooden_table_01', x: 0, z: 60, s: 0.7 }, { m: 'potted_plant_04', x: 0, z: 56, on: 1 },
+    { m: 'painted_wooden_chair_01', x: -78, z: 62, turn: 1.2 }, { m: 'painted_wooden_chair_01', x: 78, z: 62, turn: -1.2 },
+    { m: 'hanging_industrial_lamp', x: -108, z: 40, top: 1 }, { m: 'hanging_industrial_lamp', x: 108, z: 40, top: 1 },
+    { m: 'potted_plant_02', x: -218, z: 36 }, { m: 'hanging_picture_frame_01', x: -218, y: 158, art: ['#0d5a3a', '#f0c36a', '#1f3a5f'] },
+    { m: 'modern_arm_chair_01', x: 218, z: 72, turn: -0.6 }, { m: 'hanging_picture_frame_02', x: 218, y: 162, art: ['#1f3a5f', '#c8553d', '#f0c36a'] },
+  ],
 }
 
 export function createStudio(renderer) {
@@ -39,10 +113,21 @@ export function createStudio(renderer) {
   }, 512)
   scene.add(wall.mesh)
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1600, 700), new THREE.MeshStandardMaterial({ roughness: 0.42, map: blank }))
-  floor.rotation.x = -Math.PI / 2; floor.position.set(0, FLOOR, 347)
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1600, DEPTH), new THREE.MeshStandardMaterial({ roughness: 0.42, map: blank }))
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, FLOOR, DEPTH / 2 - 3)
   const skirt = new THREE.Mesh(new THREE.BoxGeometry(1600, 9, 1.6), new THREE.MeshStandardMaterial({ color: '#e9e6e0', roughness: 0.6 }))
   skirt.position.set(0, FLOOR + 4.5, -1.6)
+  // Side walls and a ceiling close the room, so a wide swing of the camera never looks past the wall's end into nothing.
+  // They reuse the wall's paint: their own coordinates start 800 cm out, far from the mirror's shadow and the sun patch.
+  for (const k of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(DEPTH, 1200).translate(800 + DEPTH / 2, 0, 0), wall.mesh.material)
+    side.rotation.y = -k * Math.PI / 2; side.position.set(k * SIDE, 0, k < 0 ? 797.5 + DEPTH : -802.5)
+    const foot = at(new THREE.Mesh(new THREE.PlaneGeometry(DEPTH, 9), skirt.material), k * (SIDE - 0.8), FLOOR + 4.5, DEPTH / 2 - 2.5)
+    foot.rotation.y = side.rotation.y // one-sided like the wall: both vanish together when the camera swings outside the room
+    scene.add(side, foot)
+  }
+  // The ceiling is unlit paint: no light in the room points up, so a lit one comes out as a dark lid.
+  scene.add(at(new THREE.Mesh(new THREE.PlaneGeometry(1600, DEPTH).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#e4e0d8' })), 0, FLOOR + CEILING, DEPTH / 2 - 2.5))
   const lamp = new THREE.PointLight('#ff4433', 0, 420, 1.3); lamp.position.set(0, 0, 14)
   const sun = new THREE.DirectionalLight('#fff', 0); sun.position.set(-120, 160, 220)
   scene.add(floor, skirt, lamp, sun)
@@ -63,18 +148,28 @@ export function createStudio(renderer) {
     rooms[id] ??= (async () => {
       const room = picture(`./room/${id}.webp`, { wrapS: THREE.RepeatWrapping, mapping: THREE.EquirectangularReflectionMapping })
       const plank = picture(`./floor/${r.floor}.webp`, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 })
-      plank.repeat.set(9, 4)
-      const [, , ...parts] = await Promise.all([room.ready, plank.ready, ...PROPS[id].map(p => model(p[0]))])
+      plank.repeat.set(9, 4 * DEPTH / 700)
+      const [, , ...parts] = await Promise.all([room.ready, plank.ready, ...PROPS[id].map(p => p.m && model(p.m))])
       const group = new THREE.Group()
       let top = 0
-      PROPS[id].forEach(([, x, onTop, z, turn], i) => {
-        const o = parts[i].scene.clone(); o.scale.setScalar(100); o.position.set(x, onTop ? top : FLOOR, z); o.rotation.y = turn
-        group.add(o)
-        if (onTop) return
+      PROPS[id].forEach((p, i) => {
+        if (p.rug) return group.add(at(rug(...p.rug), p.x, FLOOR + 0.2, p.z))
+        const hung = p.y != null || p.top
+        const o = p.make ? p.make() : parts[i].scene.clone()
+        o.traverse(c => {
+          const name = c.material?.name ?? ''
+          if (name.endsWith('_glass') && (c.material.transparent || c.material.transmission)) c.visible = false // clear glass only darkens what is behind it, and costs weak GPUs a second pass
+          if (name.endsWith('_artwork')) c.material = painting(p.art)
+        })
+        o.scale.setScalar((p.make ? 1 : 100) * (p.s ?? 1)); o.rotation.y = p.turn ?? 0; o.position.set(p.x, 0, p.z ?? -2)
         const box = new THREE.Box3().setFromObject(o), size = box.getSize(new THREE.Vector3())
-        top = box.max.y
-        const b = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.35, size.z * 1.6), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false }))
-        b.rotation.x = -Math.PI / 2; b.position.set(x, FLOOR + 0.3, z); group.add(b)
+        o.position.y = p.top ? FLOOR + CEILING - box.max.y : p.y != null ? FLOOR + p.y - (box.min.y + box.max.y) / 2 : (p.on ? top : FLOOR) - box.min.y
+        group.add(o)
+        if (p.on || p.top) return
+        const shade = new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: hung ? 0.7 : 1 })
+        if (p.y != null) return group.add(at(new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.35, size.y * 1.3), shade), p.x + 4, FLOOR + p.y - 5, -2.3)) // a soft shadow on the wall
+        top = o.position.y + (o.userData.top ?? box.max.y)
+        group.add(at(new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.35, size.z * 1.6).rotateX(-Math.PI / 2), shade), (box.min.x + box.max.x) / 2, FLOOR + 0.3, (box.min.z + box.max.z) / 2))
       })
       const maps = new Set([room, plank])
       group.traverse(o => o.material && Object.values(o.material).forEach(v => v?.isTexture && maps.add(v)))
@@ -129,7 +224,7 @@ export function createStudio(renderer) {
   const setHour = h => { state.hour = h; light() }
   const setLed = on => gsap.to(state, { led: on ? 1 : 0, duration: 0.7, ease: on ? 'bounce.out' : 'power2.out', onUpdate: light, overwrite: true })
   let person = false
-  const resetZoom = () => { view.tz = portrait && person ? ZOOM[1] : 1 } // step back so the whole figure fits a phone
+  const resetZoom = () => { view.tz = portrait && person ? 1.55 : 1 } // step back so the whole figure fits a phone
   const setPerson = on => {
     person = on; resetZoom()
     gsap.to(wall.u.uPerson, { value: on ? 1 : 0, duration: 0.6, overwrite: true })
@@ -151,7 +246,7 @@ export function createStudio(renderer) {
     gsap.to(s.uCamOn, { value: 0.94, duration: 0.8 })
   }
 
-  const ZOOM = [0.42, 1.55]
+  const ZOOM = [0.42, 2.2] // furthest out, the camera is still inside the room's DEPTH
   const view = { yaw: 0.28, pitch: 0.03, zoom: 1, ty: 0.28, tp: 0.03, tz: 1 }
   const zoom = f => { view.tz = THREE.MathUtils.clamp(view.tz * f, ...ZOOM) }
   function drag(dx, dy) {
