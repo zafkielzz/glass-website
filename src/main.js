@@ -29,7 +29,7 @@ $('#story').style.height = `calc(${LENGTH + 1} * 100svh)`
 
 const radio = (name, value, label, inner) => `<label title="${label}"><input type="radio" name="${name}" value="${value}" aria-label="${label}">${inner}</label>`
 $('.f-guong .opts').innerHTML = MIRRORS.map(m => radio('guong', m.id, m.ten, `<img src="${thumb(m.id)}" alt="" loading="lazy">`)).join('')
-$('.f-phong .opts').innerHTML = ROOMS.map(r => radio('phong', r.id, r.ten, `<span>${r.ten}</span>`)).join('') + '<label class="own"><input type="file" accept="image/*" aria-label="Ướm gương lên ảnh tường nhà bạn"><span>Ảnh nhà bạn</span></label>'
+$('.f-phong .opts').innerHTML = ROOMS.map(r => radio('phong', r.id, r.ten, `<span>${r.ten}</span>`)).join('')
 $('.f-kinh .opts').innerHTML = Object.entries(GLASS).map(([k, g]) => radio('kinh', k, g.ten, `<i style="--a:${g.c[0]};--b:${g.c[1]};--c:${g.c[2]}"></i>`)).join('')
 
 // ---------- scrolling ----------
@@ -80,25 +80,7 @@ const form = $('.panel'), order = $('.order')
 const pick = (name, value) => { const el = $(`[name="${name}"][value="${value}"]`, form); el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })) }
 const note = $('.note'), noteText = note.textContent
 form.addEventListener('input', e => { if (e.target.name === 'gio') { $('.hour output').textContent = clock(+e.target.value); studio?.setHour(+e.target.value) } })
-// The visitor's own wall, from the phone's camera or a saved picture. The picture never leaves the device.
-let photoOn = false
-const own = $('.own')
-async function usePhoto(input) {
-  const file = input.files[0]
-  input.value = '' // so the same picture can be chosen again
-  if (!file) return
-  try {
-    const raw = await createImageBitmap(file), k = Math.min(1, 2048 / Math.max(raw.width, raw.height)) // a phone photo at full size would take 50 MB of graphics memory
-    studio.setPhoto(await createImageBitmap(raw, { resizeWidth: Math.round(raw.width * k), resizeHeight: Math.round(raw.height * k), resizeQuality: 'high', imageOrientation: 'flipY' }))
-    raw.close()
-  } catch { tip.textContent = 'Không đọc được ảnh này, bạn thử ảnh khác.'; room.classList.remove('used'); return }
-  const picked = $('[name="phong"]:checked', form)
-  if (picked) picked.checked = false
-  photoOn = true; own.classList.add('on')
-  if (full) setTip(); else openFull()
-}
 form.addEventListener('change', async e => {
-  if (e.target.type === 'file') return usePhoto(e.target)
   const { name, value, checked } = e.target
   if (name === 'guong') {
     studio?.setMirror(value, !calm); 
@@ -110,7 +92,6 @@ form.addEventListener('change', async e => {
   if (name === 'led') studio?.setLed(checked)
   if (name === 'nguoi') studio?.setPerson(checked)
   if (name === 'phong') {
-    if (photoOn) { photoOn = false; own.classList.remove('on'); studio.setPhoto(null); setTip() }
     form.classList.add('busy')
     try { await studio?.setRoom(value); note.textContent = noteText } catch { note.textContent = 'Chưa tải được căn phòng này. Kiểm tra mạng rồi chọn lại.' }
     form.classList.remove('busy')
@@ -149,8 +130,8 @@ document.addEventListener('click', e => {
   if ('order' in t.dataset) {
     for (const k of ['guong', 'kinh']) order[k].value = $(`[name="${k}"]:checked`, form).value
     order.led.checked = form.led.checked
-    const room = ROOMS.find(r => r.id === $('[name="phong"]:checked', form)?.value) // none while the visitor's own photo is up
-    if (room) order.phong.value = room.ten
+    const room = ROOMS.find(r => r.id === $('[name="phong"]:checked', form).value)
+    order.phong.value = room.ten
     syncOrder(); closeFull(() => goTo('#dat'))
   }
 })
@@ -165,18 +146,14 @@ function openTab(name) {
 $('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) openTab(b.classList.contains('cur') ? '' : b.dataset.tab) }) // tap again to fold away
 openTab('guong')
 
-function setTip() {
-  const more = !full ? '' : touch ? ', chụm để ' : ', lăn chuột để '
-  tip.textContent = photoOn ? 'Kéo để dời gương' + (more && more + 'đổi cỡ') : more ? 'Kéo để xoay' + more + 'phóng to' : 'Kéo để đi quanh gương'
-  room.classList.remove('used')
-}
 function showFull(on) {
   const apply = () => {
     full = on
     document.body.classList.toggle('full', on)
     if (on) lenis?.stop(); else lenis?.start()
     sizeBtn.textContent = on ? 'Đóng' : 'Toàn màn hình'
-    setTip()
+    tip.textContent = !on ? 'Kéo để đi quanh gương' : touch ? 'Kéo để xoay, chụm để phóng to' : 'Kéo để xoay, lăn chuột để phóng to'
+    room.classList.remove('used')
     studio?.resetZoom()
     layout(); frame.draw?.()
   }
@@ -330,7 +307,7 @@ syncOrder()
 
 frame.draw = () => studioReady && full && (studio.update(calm ? 0 : last / 1000, 0), renderer.render(studio.scene, studio.camera)) // so the cross-fade ends on the room
 resize()
-setTip()
+tip.textContent = 'Kéo để đi quanh gương'
 if (renderer) renderer.setAnimationLoop(frame)
 else { document.body.classList.add('after'); $('.head p').textContent = 'Treo cạnh nhau theo đúng tỉ lệ thật. Chạm vào một tấm để đặt.' }
 

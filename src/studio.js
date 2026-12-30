@@ -91,7 +91,7 @@ export function createStudio(renderer) {
     s.uRoom.value = k.room; s.uYaw.value = r.yaw
     scene.environment = k.env; scene.environmentRotation.y = r.yaw - Math.PI
     floor.material.map = k.plank
-    scene.remove(props); props = k.group; props.visible = !photo; scene.add(props)
+    scene.remove(props); props = k.group; scene.add(props)
     wall.u.uTile.value = r.tile || 0
     const c = new THREE.Color(r.wall)
     gsap.to(wall.u.uWall.value, { r: c.r, g: c.g, b: c.b, duration: 0.8, overwrite: true })
@@ -129,7 +129,7 @@ export function createStudio(renderer) {
   const setHour = h => { state.hour = h; light() }
   const setLed = on => gsap.to(state, { led: on ? 1 : 0, duration: 0.7, ease: on ? 'bounce.out' : 'power2.out', onUpdate: light, overwrite: true })
   let person = false
-  const resetZoom = () => { view.tz = photo ? 1.6 : portrait && person ? ZOOM[1] : 1 } // step back so the whole figure fits a phone
+  const resetZoom = () => { view.tz = portrait && person ? ZOOM[1] : 1 } // step back so the whole figure fits a phone
   const setPerson = on => {
     person = on; resetZoom()
     gsap.to(wall.u.uPerson, { value: on ? 1 : 0, duration: 0.6, overwrite: true })
@@ -151,24 +151,10 @@ export function createStudio(renderer) {
     gsap.to(s.uCamOn, { value: 0.94, duration: 0.8 })
   }
 
-  // The visitor's own wall: their photo stays fixed on the screen and dragging slides the mirror over it.
-  // image: an ImageBitmap decoded upside down, or null to go back to the rooms.
-  let photo = null
-  const pan = { x: 0, y: 0 }
-  function setPhoto(image) {
-    photo?.dispose()
-    photo = image && Object.assign(new THREE.Texture(image), { flipY: false, colorSpace: THREE.SRGBColorSpace, needsUpdate: true })
-    wall.u.uPhoto.value = photo; wall.u.uPhotoOn.value = photo ? 1 : 0
-    if (photo) wall.u.uPhotoAsp.value = image.width / image.height
-    floor.visible = skirt.visible = props.visible = !photo
-    pan.x = pan.y = 0; view.ty = photo ? 0 : 0.28; view.tp = photo ? 0 : 0.03; resetZoom()
-  }
-
   const ZOOM = [0.42, 1.55]
   const view = { yaw: 0.28, pitch: 0.03, zoom: 1, ty: 0.28, tp: 0.03, tz: 1 }
-  const zoom = f => { view.tz = THREE.MathUtils.clamp(view.tz * f, ZOOM[0], photo ? 2.4 : ZOOM[1]) } // 2.4 and the 0.4 below: the camera never sees past the wall's edge
+  const zoom = f => { view.tz = THREE.MathUtils.clamp(view.tz * f, ...ZOOM) }
   function drag(dx, dy) {
-    if (photo) { for (const [a, d, max] of [['x', dx, size[0]], ['y', dy, size[1]]]) pan[a] = THREE.MathUtils.clamp(pan[a] - d, -0.4 * max, 0.4 * max); return }
     view.ty = THREE.MathUtils.clamp(view.ty - dx * 0.0045, -0.95, 0.95)
     view.tp = THREE.MathUtils.clamp(view.tp + dy * 0.003, -0.22, 0.3)
   }
@@ -179,7 +165,7 @@ export function createStudio(renderer) {
     const k = 1 - Math.exp(-dt * 7)
     view.yaw += (view.ty - view.yaw) * k; view.pitch += (view.tp - view.pitch) * k; view.zoom += (view.tz - view.zoom) * k
     for (const a in lens) lens[a] += (goal[a] - lens[a]) * k // glide when the panel changes size
-    if (size) camera.setViewOffset(...size, lens.x + pan.x, lens.y + pan.y, ...size)
+    if (size) camera.setViewOffset(...size, lens.x, lens.y, ...size)
     const d = lens.d * view.zoom, y = -aimDrop * THREE.MathUtils.smoothstep(view.zoom, ZOOM[0], 1)
     camera.position.set(Math.sin(view.yaw) * d * Math.cos(view.pitch), y + Math.sin(view.pitch) * d, Math.cos(view.yaw) * d * Math.cos(view.pitch))
     camera.lookAt(0, y, 0)
@@ -196,5 +182,5 @@ export function createStudio(renderer) {
   }
   light()
   const compile = () => renderer.compileAsync(scene, camera)
-  return { compile, scene, camera, update, resize, drag, zoom, resetZoom, setRoom, setMirror, setGlass, setHour, setLed, setPerson, setCamera, setPhoto, view }
+  return { compile, scene, camera, update, resize, drag, zoom, resetZoom, setRoom, setMirror, setGlass, setHour, setLed, setPerson, setCamera, view }
 }

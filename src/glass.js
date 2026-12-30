@@ -187,7 +187,6 @@ void main(){
 const WALL_FRAG = /* glsl */`
 varying vec2 vP;
 uniform vec3 uWall; uniform sampler2D uSil; uniform float uReveal, uTile, uPerson, uPersonX, uFloorY; uniform sampler2D uMan;
-uniform sampler2D uPhoto; uniform float uPhotoOn, uPhotoAsp;
 ${NOISE}${ENV}${SUN}
 vec4 sil(vec2 p, float lod){ // painted silhouette of the mirror, 160 cm square
   vec2 uv = p / 160. + .5; vec2 e = smoothstep(vec2(0.), vec2(.03), uv) * smoothstep(vec2(1.), vec2(.97), uv);
@@ -226,10 +225,6 @@ void main(){
   vec3 col = wall * light;
   #ifdef STUDIO
     col *= uTint;
-    if(uPhotoOn > .5){ // the visitor's own wall: their photo covers the screen and only the mirror's shadow falls on it
-      vec2 s = gl_FragCoord.xy / uRes - .5; float a = uRes.x / uRes.y / uPhotoAsp;
-      col = texture2D(uPhoto, s * (a > 1. ? vec2(1., 1. / a) : vec2(a, 1.)) + .5).rgb * (1. - .35 * ao.a) * (1. - .25 * sh.a);
-    }
   #endif
   // LED glow: the silhouette, blurred at several sizes
   if(uLed > .001){
@@ -333,7 +328,7 @@ export function makeMirror(m, shared, defines = {}, seed = 1) {
 }
 
 export function makeWall(shared, defines = {}) {
-  const u = { uWall: { value: new THREE.Color() }, uSil: { value: null }, uReveal: { value: 1 }, uTile: { value: 0 }, uPerson: { value: 0 }, uPersonX: { value: -78 }, uMan: { value: null }, uFloorY: { value: -150 }, uPhoto: { value: null }, uPhotoOn: { value: 0 }, uPhotoAsp: { value: 1 } }
+  const u = { uWall: { value: new THREE.Color() }, uSil: { value: null }, uReveal: { value: 1 }, uTile: { value: 0 }, uPerson: { value: 0 }, uPersonX: { value: -78 }, uMan: { value: null }, uFloorY: { value: -150 } }
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1200), new THREE.ShaderMaterial({
     uniforms: { ...shared, ...u }, defines,
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
